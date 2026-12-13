@@ -25,7 +25,18 @@ jobs:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v5
+      # actions/checkout maakt altijd een SHA-1-repository en vindt daardoor de commits van
+      # deze SHA-256-repository niet. Gewone git clone herkent het formaat zelf.
+      - name: Code ophalen
+        working-directory: ${{ github.workspace }}
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          git clone --no-checkout --depth 1 "https://github.com/$REPO.git" .
+          git fetch --depth 1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%H %s'
 
       - uses: actions/setup-java@v5
         with:
