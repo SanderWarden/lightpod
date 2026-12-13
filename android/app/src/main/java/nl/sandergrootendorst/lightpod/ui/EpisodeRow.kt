@@ -1,53 +1,84 @@
 package nl.sandergrootendorst.lightpod.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
-// Tegenhanger van EpisodeRow in ContentView.swift: tikken speelt, tikken op wat nu speelt pauzeert.
-// Links het rondje met afspelen/pauze.
-// Rechts de knop + / ✓ / – voor de playlist, de downloadknop en de prullenbak.
+// Ontwerp "Lightpod – compact redesign", A (lijst). Nieuw ten opzichte van iOS (EpisodeRow in
+// ContentView.swift): een regel is alleen tekst, titel met daaronder podcast en datum, plus kleine
+// tekens voor "gedownload" en "in de playlist". Tikken speelt (of pauzeert wat nu speelt). Naar links
+// vegen toont de knoppen Playlist en Download (of Remove voor een download). TalkBack biedt dezelfde
+// knoppen als acties aan.
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
+private val shortDate: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+private val shortDateYear: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 fun episodeDate(milliseconds: Long): String =
     Instant.ofEpochMilli(milliseconds).atZone(ZoneId.systemDefault()).format(dateFormat)
+
+/** Korte datum voor in de lijst: "11 Dec", of met jaar als het niet dit jaar is. */
+fun shortEpisodeDate(milliseconds: Long): String {
+    val date = Instant.ofEpochMilli(milliseconds).atZone(ZoneId.systemDefault()).toLocalDate()
+    return date.format(if (date.year == LocalDate.now().year) shortDate else shortDateYear)
+}
+
+/** Grijs uit het ontwerp voor bijzaken. */
+val MetaGray = Color(0xFF8E8E93)
+private val RowDivider = Color(0xFF232325)
+private val ActionGray = Color(0xFF2C2C2E)
+private val ActionWidth = 68.dp
 
 @Composable
 fun EpisodeRow(
@@ -57,150 +88,154 @@ fun EpisodeRow(
     select: (Episode) -> Unit,
     podcastDetail: Boolean = false,
     inPlaylist: Boolean = false,
+    divider: Boolean = true,
 ) {
     val isActive = playback.active && playback.episode?.id == episode.id
+    val isCurrent = playback.episode?.id == episode.id
+    val added = episode.id in library.playlistIDs
+    val saved = episode.id in library.savedIDs
+    val busy = episode.id in library.busy
+
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    val reveal = with(LocalDensity.current) { (ActionWidth * 2).toPx() }
+    fun close() = scope.launch { offset.animateTo(0f, tween(180)) }
+
+    val playlistLabel = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
+    val downloadLabel = stringResource(if (saved) R.string.remove_download else R.string.download_episode)
+    val togglePlaylist = { library.startTogglePlaylist(episode) }
+    val toggleDownload = { if (saved) library.startRemove(episode) else library.startDownload(episode) }
+
     Box(
         Modifier
             .fillMaxWidth()
-            .then(
-                if (podcastDetail) Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(secondary(0.065f))
-                    .padding(12.dp)
-                else Modifier
-            )
-    ) {
-        TitleAndActions(
-            title = {
-                Title(episode, isActive, podcastDetail) { if (isActive) playback.pause() else select(episode) }
-            },
-            actions = { Actions(episode, library, inPlaylist) },
-        )
-    }
-}
-
-/**
- * Zoals ViewThatFits op iOS: de knoppen staan naast de titel als de titel dan nog minstens
- * 186 punten breed is (meegeschaald met de lettergrootte). Anders, bij grote letters, schuiven
- * de knoppen onder de titel, rechts uitgelijnd.
- */
-@Composable
-private fun TitleAndActions(title: @Composable () -> Unit, actions: @Composable () -> Unit) {
-    Layout(contents = listOf(title, actions)) { (titleParts, actionParts), constraints ->
-        val buttons = actionParts.first().measure(Constraints())
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else buttons.width + 186.dp.roundToPx()
-        val gap = 20.dp.roundToPx()
-        val minimumTitleWidth = (186.dp * fontScale).roundToPx()
-        val room = width - buttons.width - gap
-        if (room >= minimumTitleWidth) {
-            val text = titleParts.first().measure(Constraints.fixedWidth(room))
-            val height = maxOf(text.height, buttons.height)
-            layout(width, height) {
-                text.place(0, (height - text.height) / 2)
-                buttons.place(width - buttons.width, (height - buttons.height) / 2)
+            .clipToBounds()
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(playlistLabel) { togglePlaylist(); true },
+                    CustomAccessibilityAction(downloadLabel) { if (!busy) toggleDownload(); true },
+                )
             }
-        } else {
-            val text = titleParts.first().measure(Constraints.fixedWidth(width))
-            val spacing = 6.dp.roundToPx()
-            layout(width, text.height + spacing + buttons.height) {
-                text.place(0, 0)
-                buttons.place(width - buttons.width, text.height + spacing)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, onClick: () -> Unit) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(if (isActive) R.string.pauses_episode else R.string.plays_episode),
-                onClick = onClick,
-            ),
     ) {
-        // Het rondje met afspelen/pauze staat sinds iOS f9a91c4 in elke regel.
-        Box(
-            Modifier
-                .size(32.dp)
-                .background(Teal.copy(alpha = 0.14f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (isActive) LightpodIcons.Pause else LightpodIcons.Play,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(14.dp),
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
-            if (podcastDetail) {
-                episode.published?.let {
-                    Text(episodeDate(it), style = MaterialTheme.typography.bodySmall, color = Secondary)
+        // De knoppen achter de regel, zichtbaar na naar links vegen.
+        Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
+            SwipeAction(
+                label = stringResource(R.string.tab_playlist),
+                icon = if (added) LightpodIcons.ListCheck else LightpodIcons.ListAdd,
+                background = ActionGray,
+                content = Color.White,
+            ) {
+                togglePlaylist()
+                close()
+            }
+            if (saved) {
+                SwipeAction(stringResource(R.string.remove), LightpodIcons.Trash, ActionGray, Color.White) {
+                    toggleDownload()
+                    close()
+                }
+            } else {
+                SwipeAction(stringResource(R.string.download), LightpodIcons.DownloadLine, Mint, Color.Black, busy = busy) {
+                    if (!busy) toggleDownload()
+                    close()
                 }
             }
+        }
+        // De regel zelf.
+        Column(
+            Modifier
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .fillMaxWidth()
+                .background(Color.Black)
+                .pointerInput(reveal) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            scope.launch { offset.animateTo(if (offset.value < -reveal / 2) -reveal else 0f, tween(180)) }
+                        },
+                        onDragCancel = { close() },
+                    ) { change, amount ->
+                        change.consume()
+                        scope.launch { offset.snapTo((offset.value + amount).coerceIn(-reveal, 0f)) }
+                    }
+                }
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(if (isActive) R.string.pauses_episode else R.string.plays_episode),
+                ) {
+                    when {
+                        offset.value != 0f -> close()
+                        isActive -> playback.pause()
+                        else -> select(episode)
+                    }
+                }
+                .heightIn(min = 48.dp)
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Text(
                 episode.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isActive) Teal else Color.White,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isCurrent) Mint else Color.White,
             )
-            if (!podcastDetail) {
-                Text(episode.show, style = MaterialTheme.typography.bodySmall, color = Secondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isCurrent) Icon(LightpodIcons.Bars, contentDescription = null, tint = Mint, modifier = Modifier.size(12.dp))
+                val parts = mutableListOf<String>()
+                if (!podcastDetail) parts += episode.show
+                val remaining = playback.remainingMinutes
+                if (isCurrent && remaining != null) parts += stringResource(R.string.minutes_remaining, remaining)
+                else episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+                Text(parts.joinToString(" · "), fontSize = 12.sp, lineHeight = 16.sp, color = MetaGray, maxLines = 1)
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = MetaGray)
+                } else if (saved) {
+                    Icon(LightpodIcons.DownloadLine, contentDescription = stringResource(R.string.downloaded), tint = Mint, modifier = Modifier.size(12.dp))
+                }
+                if (added) {
+                    Icon(
+                        LightpodIcons.ListCheck,
+                        contentDescription = stringResource(R.string.in_playlist),
+                        tint = MetaGray,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
+        }
+        if (divider) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(RowDivider)
+            )
         }
     }
 }
 
+/** Een knop achter de regel: pictogram met een kort woord eronder. */
 @Composable
-private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean) {
-    val added = episode.id in library.playlistIDs
-    val label = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
-    val saved = episode.id in library.savedIDs
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        ActionButton(label, onClick = { library.startTogglePlaylist(episode) }) {
-            Icon(
-                when {
-                    !added -> LightpodIcons.AddCircle
-                    inPlaylist -> LightpodIcons.RemoveCircle
-                    else -> LightpodIcons.CheckCircle
-                },
-                contentDescription = null,
-                tint = if (added) Teal else Secondary,
-            )
-        }
-        if (saved) {
-            // Gedownload: een mint pijltje, geen knop (zoals op iOS).
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(LightpodIcons.Downloaded, contentDescription = stringResource(R.string.downloaded), tint = Mint)
-            }
-        } else {
-            val busy = episode.id in library.busy
-            ActionButton(stringResource(R.string.download_episode), enabled = !busy, onClick = { library.startDownload(episode) }) {
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Secondary)
-                else Icon(LightpodIcons.Download, contentDescription = null, tint = Mint)
-            }
-        }
-        ActionButton(stringResource(R.string.remove_download), enabled = saved, onClick = { library.startRemove(episode) }) {
-            Icon(LightpodIcons.Trash, contentDescription = null, tint = if (saved) Mint else secondary(0.5f))
-        }
-    }
-}
-
-/** Een ronde knop van 48 dp met een TalkBack-label, zoals de knoppen naast de titel op iOS. */
-@Composable
-private fun ActionButton(label: String, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(
+private fun SwipeAction(
+    label: String,
+    icon: ImageVector,
+    background: Color,
+    content: Color,
+    busy: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
         Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { content() }
+            .width(ActionWidth)
+            .fillMaxHeight()
+            .background(background)
+            .clickable(onClick = onClick)
+            // TalkBack gebruikt de acties op de regel zelf; deze knoppen zijn alleen voor vegen.
+            .clearAndSetSemantics {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = content)
+        else Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = content)
+    }
 }

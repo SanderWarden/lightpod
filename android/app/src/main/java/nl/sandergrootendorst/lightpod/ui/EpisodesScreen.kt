@@ -35,7 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -90,33 +92,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 24.dp + LocalPlayerInset.current),
+        contentPadding = PaddingValues(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.recent_episodes),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
-                IconButton(
-                    onClick = { library.toggleRefresh() },
-                    enabled = library.refreshing || library.follows.isNotEmpty(),
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = secondary(0.12f),
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                        disabledContainerColor = secondary(0.06f),
-                    ),
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh, contentDescription = label)
-                }
-            }
-        }
         if (library.refreshing) {
             item { Progress(stringResource(R.string.checking_for_new_episodes)) }
         }
@@ -143,10 +121,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             }
         } else {
             items(recent.rows) { episode ->
-                Column(Modifier.content()) {
-                    EpisodeRow(episode, playback, library, select = playback::select)
-                    HorizontalDivider(Modifier.padding(top = 8.dp))
-                }
+                Box(Modifier.content()) { EpisodeRow(episode, playback, library, select = playback::select) }
             }
             if (recent.more) {
                 item {
@@ -155,7 +130,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                             onClick = { recent.pages += 1 },
                             enabled = recent.pages <= (recent.rows.size + 49) / 50,
                             colors = ButtonDefaults.textButtonColors(contentColor = Mint),
-                        ) { Text(stringResource(R.string.show_more_episodes)) }
+                        ) { Text(stringResource(R.string.show_more_episodes), fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                     }
                 }
             } else if (recent.rows.isEmpty()) {
@@ -165,15 +140,19 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
         // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
         if (library.saved.isNotEmpty()) {
             item {
-                Text(
-                    stringResource(R.string.downloads),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.content().padding(top = 16.dp),
-                )
+                Row(Modifier.content().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.downloads),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(library.saved.size.toString(), fontSize = 12.sp, color = MetaGray)
+                }
             }
             items(library.saved, key = { "download:" + it.id }) { episode ->
-                Box(Modifier.content().padding(vertical = 8.dp)) { EpisodeRow(episode, playback, library, select = playback::select) }
+                Box(Modifier.content()) { EpisodeRow(episode, playback, library, select = playback::select) }
             }
         }
         library.message?.let { message ->

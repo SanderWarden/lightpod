@@ -186,12 +186,13 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Tussen het einde van een aflevering en het begin van de volgende uit de playlist staat de speler even stil. Zonder maatregel zou de volgende aflevering met het scherm uit dus niet starten.
    - Daarom ziet de melding de speler tijdens die overstap als "aan het laden" (`Playback.advancing`, `SessionPlayer.handover` in `PlaybackService.kt`). Pauzeer je, gaat er iets mis of kies je iets anders, dan vervalt dat meteen.
 
-10. **Minispeler en volledige speler (ontwerp "Mini-player redesign", op verzoek van Ralf; nog niet besproken met Sander).**
-   - De minispeler is een losse kaart onderaan (ontwerp A, "zwevende kaart"): hoesje, titel, podcast met resterende tijd, één knop afspelen/pauze (of Retry), en een dunne voortgangslijn. De lijst loopt eronderdoor.
-   - Tik je op de kaart, dan opent de volledige speler, compact op Ralfs verzoek: een klein hoesje (64 dp) met podcast, titel en datum, de schuifbalk met verstreken en resterende tijd, één rij knoppen (slaaptimer, 15 seconden terug, afspelen/pauze, 15 seconden vooruit, playlist) en de shownotes. De terugknop of het pijltje omlaag sluit hem.
-   - Dit wijkt af van iOS (`86c484e`), waar slaaptimer, 15 seconden en de schuifbalk in de minispeler zelf staan.
-   - **Nieuw: shownotes.** De RSS-lezer bewaart per aflevering `description` (anders `content:encoded`, anders `itunes:summary`), hooguit 10.000 tekens, in het archief. iOS leest ze niet. Links in de shownotes zijn aan te tikken. Ze komen mee bij de volgende verversing of bij het openen van een podcast.
-   - Afspeelsnelheid uit het ontwerp is weggelaten (hoofdstuk 1, "Bewust níet"), net als de knop "More options", die geen functie had.
+10. **Compact ontwerp (ontwerp "Lightpod – compact redesign", A met de tabbladen van B, op verzoek van Ralf; nog niet besproken met Sander).**
+   - De tabbladen staan onderaan, met pictogram en naam. Bovenaan een kleine kop met de naam van het tabblad; op Episodes staat daar de verversknop.
+   - Afleveringsregels zijn alleen tekst: titel, en daaronder podcast en datum (of de resterende tijd voor wat nu speelt), met kleine tekens voor "gedownload" en "in de playlist". Tikken speelt of pauzeert. Naar links vegen toont Playlist en Download (of Remove voor een download). TalkBack biedt die als acties op de regel aan.
+   - Onderaan, boven de tabbladen, een platte spelerbalk: voortgangslijn, titel, podcast met resterende tijd, en één knop afspelen/pauze (of Retry). Tikken op de titel opent het afspeelblad.
+   - Het afspeelblad schuift van onderen over de lijst: podcast en datum, titel, de schuifbalk, één rij knoppen (slaaptimer, 15 seconden terug, afspelen/pauze, 15 seconden vooruit, en "…" voor playlist en download) en de shownotes. Sluiten met het pijltje, omlaag vegen, tikken naast het blad of de terugknop.
+   - **Nieuw: shownotes.** De RSS-lezer bewaart per aflevering `description` (anders `content:encoded`, anders `itunes:summary`), hooguit 10.000 tekens. iOS leest ze niet. Links zijn aan te tikken.
+   - Dit wijkt af van iOS (`86c484e`). Er komen geen functies bij behalve de shownotes; afspeelsnelheid zit er bewust niet in. De accentkleur blijft mint van iOS (het ontwerp gebruikt een lichter cyaan).
    - Sander beslist of iOS hetzelfde krijgt, of dat Android terug moet naar het iOS-ontwerp.
 
 ## 4. Fasen
