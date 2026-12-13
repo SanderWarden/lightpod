@@ -1,6 +1,6 @@
 # Lightpod voor Android: plan
 
-Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `c832b26`. De Android-app komt in deze map, `android/`.
+Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`. De Android-app komt in deze map, `android/`.
 
 ## In het kort
 
@@ -16,6 +16,8 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 ### Episodes
 
 - Een kaart met wat er nu speelt: hoesje (52×52), naam van de podcast, titel van de aflevering, een knop voor afspelen/pauze en een knop voor 15 seconden terug. Is er nog niets gekozen, dan staat er "Choose an episode in Podcasts".
+  - Speelt de aflevering na een halve seconde nog niet, dan staat er "Starting…" onder de titel.
+- Volg je nog geen podcasts, dan staat er in plaats van de lijst "You’re not following any podcasts yet." met de knop "Add podcasts", die naar het tabblad Podcasts gaat.
 - **Recent Episodes**: afleveringen van gevolgde podcasts, nieuwste eerst, 50 tegelijk met de knop "Show More Episodes".
   - Een aflevering blijft één maand na publicatie zichtbaar. Ontbreekt de datum, dan telt de eerste keer dat de app hem zag.
   - Beluisterde afleveringen blijven altijd staan.
@@ -41,16 +43,19 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 
 ### Elke afleveringsregel
 
-- Tikken = afspelen.
+- Tikken = afspelen. Tik je op de aflevering die nu speelt, dan pauzeert hij.
+- De aflevering die nu speelt heeft een teal titel. Op de podcastpagina wordt het play-icoontje dan een pauze-icoontje.
 - **+** zet de aflevering in de playlist. Staat hij er al in, dan zie je ✓ (of – op het Playlist-tabblad).
-- Met de downloadknop download je de aflevering. Tijdens het downloaden draait een wieltje, daarna verschijnt een blauw pijltje.
+- Met de downloadknop download je de aflevering. Tijdens het downloaden draait een wieltje, daarna verschijnt een mint pijltje.
 - De prullenbak verwijdert de download.
-- Bij grote letters schuiven de knoppen onder de titel.
+- Bij grote letters schuiven de knoppen onder de titel, rechts uitgelijnd.
 
 ### Afspelen
 
 - De app onthoudt per aflevering waar je was en gaat daar verder. De positie wordt opgeslagen bij pauze en zodra de app naar de achtergrond gaat.
 - Een aflevering telt als "beluisterd" zodra hij begint te spelen.
+- Pauzeer je terwijl een aflevering nog aan het starten is, dan stopt het laden helemaal.
+- Lukt het niet om de opgeslagen positie te lezen, dan meldt de app "Couldn’t restore your listening position." en begint hij vooraan.
 - Een gedownloade aflevering speelt van het toestel; de rest wordt gestreamd.
 - Op het vergrendelscherm en met de koptelefoonknoppen werken afspelen, pauze, afspelen/pauze en 15 seconden terug. Meer niet: geen vooruitspoelen en geen snelheid.
 - Een telefoongesprek of ander geluid pauzeert de aflevering. Daarna speelt hij verder als het systeem dat aangeeft. Haal je de koptelefoon eruit, dan pauzeert hij.
@@ -73,7 +78,7 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 - **Opslag**: één SQLite-database met de tabellen `podcasts`, `episodes`, `validators`, `history` en `collection_items`.
 - **Uiterlijk**:
   - het donkere thema staat altijd aan;
-  - de kaarten hebben donkergroen (≈ `#0B3330`), met Apple's systeemkleuren mint en teal als accent;
+  - de kaarten hebben donkergroen (≈ `#0B3330`). De accentkleur van de hele app is Apple's systeemkleur mint, met teal voor wat er nu speelt;
   - de inhoud is hooguit 520 punten breed (voor tablets).
 - **Taal**: alleen Engels.
 - Geen account, geen analytics, geen advertenties.
@@ -262,7 +267,7 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `c832b26`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `171af35`.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
