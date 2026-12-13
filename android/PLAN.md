@@ -1,6 +1,6 @@
 # Lightpod voor Android: plan
 
-Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`, bijgewerkt met `01ac5ca` (minispeler, schuifbalk en tussentijds opslaan) en `a1a3bff` (blijven op het tabblad, Retry, alle downloads). De Android-app komt in deze map, `android/`.
+Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`, bijgewerkt met `01ac5ca` (minispeler, schuifbalk en tussentijds opslaan) `a1a3bff` (blijven op het tabblad, Retry, alle downloads), `181c08d` (slaaptimer), `f9a91c4` (eenvoudiger schermen) en `86c484e` (tikken op de schuifbalk). De Android-app komt in deze map, `android/`.
 
 ## In het kort
 
@@ -15,8 +15,7 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 
 ### Episodes
 
-- Een kaart met wat er nu speelt: hoesje (52×52), naam van de podcast, titel van de aflevering, een knop voor afspelen/pauze en knoppen voor 15 seconden terug en vooruit, met daaronder de schuifbalk. Is er nog niets gekozen, dan staat er "Choose an episode in Podcasts".
-  - Speelt de aflevering na een halve seconde nog niet, dan staat er "Starting…" onder de titel. Anders staat daar, zodra de lengte bekend is, hoeveel minuten er nog over zijn ("12 min remaining").
+- Geen grote titel en geen kaart met wat er nu speelt meer (sinds `f9a91c4`): dat laat de minispeler onderaan zien (zie Afspelen).
 - Volg je nog geen podcasts, dan staat er in plaats van de lijst "You’re not following any podcasts yet." met de knop "Add podcasts", die naar het tabblad Podcasts gaat.
 - **Recent Episodes**: afleveringen van gevolgde podcasts, nieuwste eerst, 50 tegelijk met de knop "Show More Episodes".
   - Een aflevering blijft één maand na publicatie zichtbaar. Ontbreekt de datum, dan telt de eerste keer dat de app hem zag.
@@ -27,12 +26,12 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 
 ### Podcasts
 
-- Een zoekveld voor een podcastnaam of een RSS-link.
+- Een zoekveld voor een podcastnaam of een RSS-link (sinds `f9a91c4` zonder de groene kop met de plaat erboven).
   - Op naam zoeken gaat via Apple's podcastdirectory, met land NL en hooguit 25 resultaten.
   - Een geplakte RSS-link opent de feed direct.
 - De lijst **Following** met gevolgde podcasts. Is die leeg, dan staat er een korte uitleg.
 - De podcastpagina heeft:
-  - een terugknop, de titel en de knop Follow/Unfollow;
+  - een terugknop, de titel (kleiner, zonder groene kaart sinds `f9a91c4`) en de knop Follow/Unfollow;
   - de schakelaar "All Episodes / Downloaded (n)", alleen als er downloads zijn;
   - afleveringen met hun datum, 50 tegelijk voor gevolgde podcasts.
 
@@ -44,7 +43,7 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 ### Elke afleveringsregel
 
 - Tikken = afspelen. Tik je op de aflevering die nu speelt, dan pauzeert hij.
-- De aflevering die nu speelt heeft een teal titel. Op de podcastpagina wordt het play-icoontje dan een pauze-icoontje.
+- Links staat een rondje met een play-icoontje (sinds `f9a91c4` in elke regel, daarvoor alleen op de podcastpagina). De aflevering die nu speelt heeft een teal titel en een pauze-icoontje.
 - **+** zet de aflevering in de playlist. Staat hij er al in, dan zie je ✓ (of – op het Playlist-tabblad).
 - Met de downloadknop download je de aflevering. Tijdens het downloaden draait een wieltje, daarna verschijnt een mint pijltje.
 - De prullenbak verwijdert de download.
@@ -59,7 +58,11 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 - Een gedownloade aflevering speelt van het toestel; de rest wordt gestreamd.
 - Op het vergrendelscherm en met de koptelefoonknoppen werken afspelen, pauze, afspelen/pauze en 15 seconden terug of vooruit. Meer niet: geen schuiven en geen snelheid.
 - Een telefoongesprek of ander geluid pauzeert de aflevering. Daarna speelt hij verder als het systeem dat aangeeft. Haal je de koptelefoon eruit, dan pauzeert hij.
-- **Minispeler** (sinds iOS-commit `01ac5ca`): zodra er een aflevering gekozen is, staat onderaan elk tabblad een balk met de podcast, de titel, de resttijd, 15 seconden vooruit, afspelen/pauze en een **schuifbalk** met de verstreken tijd en de lengte. Laat je de schuifbalk los, dan springt de aflevering naar die plek.
+- **Minispeler** (sinds iOS-commit `01ac5ca`): zodra er een aflevering gekozen is, staat onderaan elk tabblad een balk met:
+  - de podcast, de titel en de status: "Starting…" als het na een halve seconde nog niet speelt, anders de resttijd ("12 min remaining");
+  - de slaaptimer, 15 seconden terug, 15 seconden vooruit en afspelen/pauze;
+  - een **schuifbalk** met de verstreken tijd en de lengte. Laat je de schuifbalk los, dan springt de aflevering naar die plek; tikken op de balk springt meteen (sinds `86c484e`).
+- **Slaaptimer** (sinds `181c08d`): het maantje in de minispeler. Kies 15, 30, 45 of 60 minuten, of "End of episode"; daarna pauzeert de aflevering. Bij "End of episode" gaat de playlist niet verder, en kies je een andere aflevering, dan vervalt die keuze. Staat er een timer, dan is het maantje gevuld en staat in het menu wanneer hij stopt, met "Cancel timer".
 - De schuifbalk en de resttijd lopen alleen mee (één keer per seconde) als de app in beeld is. Op de achtergrond wordt niets bijgewerkt.
 - Na elke 5 minuten luisteren wordt de positie tussentijds opgeslagen. Op de achtergrond gebeurt dat met een markering op die plek in de aflevering, zonder steeds te controleren.
 - Lukt afspelen niet, dan staat er "Couldn’t play episode" onder de titel en toont de minispeler in plaats van zijn knoppen de knop "Retry" (sinds `a1a3bff`).
@@ -316,13 +319,17 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `a1a3bff`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `86c484e`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
-  - de schuifbalk en de minispeler staan in `ui/PlaybackBar.kt`;
+  - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
   - het opslaan na 5 minuten op de achtergrond gebruikt een `PlayerMessage` van ExoPlayer op die plek, de tegenhanger van `addBoundaryTimeObserver`;
   - de schuifbalk is zelf getekend (een dunne lijn met een ronde witte knop, zoals een iOS-slider), niet de standaardbalk van Material.
 - `a1a3bff` is in dezelfde PR nagebouwd: blijven op het tabblad na kiezen, "Couldn’t play episode" en Retry, en de tijdmeting (`StartupTrace`, met Androids `Trace` in plaats van `OSSignposter`). Alle downloads tonen komt met de downloads in fase 4.
+- `181c08d`, `f9a91c4` en `86c484e` zijn ook in die PR nagebouwd:
+  - de slaaptimer in `Playback` (`SleepTimer`). Hij kijkt op de klok in plaats van één keer te wachten. Liep hij af terwijl de telefoon sliep, dan vervalt hij bij de volgende keer afspelen, net als op iOS;
+  - de kaart op Episodes, de kop op Podcasts en de grote titels zijn weg;
+  - `86c484e` wacht op iOS met opslaan tot het springen klaar is (`seekRequest`). Media3 geeft na `seekTo` meteen de nieuwe positie door, dus dat hoeft op Android niet apart.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

@@ -94,15 +94,6 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
-            Text(
-                stringResource(R.string.tab_episodes),
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.content().padding(bottom = 16.dp),
-            )
-        }
-        item { NowPlayingCard(playback, Modifier.content().padding(bottom = 16.dp)) }
-        item {
             Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.recent_episodes),

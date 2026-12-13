@@ -203,6 +203,82 @@ class PlaybackProgressTest {
         assertEquals(listOf("begin", "playing", "begin", "cancelled", "begin", "failed"), trace.events)
     }
 
+    // De slaaptimer (iOS 181c08d)
+
+    @Test
+    fun theSleepTimerPausesWhenItRunsOut() = runBlocking {
+        val playback = playback()
+        playback.start()
+        playback.setSleepTimerMs(100)
+        assertTrue(playback.sleepTimer is SleepTimer.Deadline)
+        delay(400)
+        assertFalse(playback.active)
+        assertNull("daarna is de timer weg", playback.sleepTimer)
+    }
+
+    @Test
+    fun aCancelledSleepTimerDoesNothing() = runBlocking {
+        val playback = playback()
+        playback.start()
+        playback.setSleepTimerMs(100)
+        playback.cancelSleepTimer()
+        delay(300)
+        assertTrue(playback.active)
+        assertNull(playback.sleepTimer)
+        playback.pause()
+    }
+
+    @Test
+    fun aTimerThatRanOutWhileThePhoneSleptIsGone() = runBlocking {
+        var now = 1_000_000L
+        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, clock = { now })
+        playback.start()
+        playback.setSleepTimerMs(15 * 60_000L)
+        playback.pause()
+        now += 2 * 60 * 60_000L
+        playback.play()
+        assertNull("al voorbij: niet nog eens pauzeren", playback.sleepTimer)
+        assertTrue(playback.active)
+        player.sound()
+        playback.pause()
+    }
+
+    @Test
+    fun endOfEpisodeStopsWithoutGoingOnInThePlaylist() = runBlocking {
+        val library = Library(archive, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), kotlinx.coroutines.Dispatchers.Default)
+        library.loadIfNeeded()
+        library.togglePlaylist(first)
+        library.togglePlaylist(second)
+        val playback = playback()
+        playback.playFromPlaylist(first, library)
+        playback.awaitHistory()
+        player.sound()
+        assertTrue(playback.continuesAfterEnd)
+        playback.stopAtEpisodeEnd()
+        assertFalse("de melding belooft geen volgende", playback.continuesAfterEnd)
+        player.listener?.onEnded()
+        playback.awaitHistory()
+        assertFalse(playback.active)
+        assertFalse(playback.advancing)
+        assertEquals(first, playback.episode)
+        assertNull(playback.sleepTimer)
+    }
+
+    @Test
+    fun choosingAnotherEpisodeCancelsEndOfEpisodeButNotAClockTimer() = runBlocking {
+        val playback = playback()
+        playback.start()
+        playback.stopAtEpisodeEnd()
+        playback.select(second)
+        assertNull(playback.sleepTimer)
+        playback.setSleepTimerMs(60_000)
+        playback.select(first)
+        assertTrue(playback.sleepTimer is SleepTimer.Deadline)
+        playback.cancelSleepTimer()
+        playback.awaitHistory()
+        playback.pause()
+    }
+
     @Test
     fun anotherEpisodeForgetsTheLength() = runBlocking {
         val playback = playback()

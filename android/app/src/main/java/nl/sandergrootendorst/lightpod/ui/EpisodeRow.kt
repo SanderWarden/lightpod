@@ -39,6 +39,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 // Tegenhanger van EpisodeRow in ContentView.swift: tikken speelt, tikken op wat nu speelt pauzeert.
+// Links het rondje met afspelen/pauze.
 // Rechts de knop + / ✓ / – voor de playlist. De knoppen voor downloaden en verwijderen komen in fase 4.
 
 private val dateFormat: DateTimeFormatter =
@@ -122,20 +123,19 @@ private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, o
                 onClick = onClick,
             ),
     ) {
-        if (podcastDetail) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .background(Teal.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (isActive) LightpodIcons.Pause else LightpodIcons.Play,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+        // Het rondje met afspelen/pauze staat sinds iOS f9a91c4 in elke regel.
+        Box(
+            Modifier
+                .size(32.dp)
+                .background(Teal.copy(alpha = 0.14f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (isActive) LightpodIcons.Pause else LightpodIcons.Play,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(14.dp),
+            )
         }
         Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
             if (podcastDetail) {

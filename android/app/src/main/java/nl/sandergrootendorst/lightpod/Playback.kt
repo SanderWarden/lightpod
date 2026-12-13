@@ -85,6 +85,15 @@ interface StartupTrace {
     fun end(outcome: String)
 }
 
+/** De slaaptimer (Playback.SleepTimer op iOS): stoppen op een tijdstip, of aan het eind van de aflevering. */
+sealed interface SleepTimer {
+    /** Pauzeert op dit moment (milliseconden sinds 1970). */
+    data class Deadline(val at: Long) : SleepTimer
+
+    /** Pauzeert aan het eind van deze aflevering, zonder door te gaan in de playlist. */
+    data object EpisodeEnd : SleepTimer
+}
+
 /** Waar de laatst gekozen aflevering bewaard wordt (UserDefaults "episode" op iOS). */
 interface PlaybackSettings {
     var episode: String?
@@ -98,7 +107,43 @@ class Playback(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val startingDelayMs: Long = 500,
     private val trace: StartupTrace? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : AudioPlayer.Listener {
+
+    var sleepTimer by mutableStateOf<SleepTimer?>(null)
+        private set
+    private var sleepJob: Job? = null
+
+    /** Pauzeert over zoveel minuten. */
+    fun setSleepTimer(minutes: Int) = setSleepTimerMs(minutes * 60_000L)
+
+    internal fun setSleepTimerMs(ms: Long) {
+        cancelSleepTimer()
+        val at = clock() + ms
+        sleepTimer = SleepTimer.Deadline(at)
+        sleepJob = scope.launch {
+            // Op de klok kijken in plaats van één keer wachten: sliep de telefoon, dan telt die tijd mee.
+            while (true) {
+                val left = at - clock()
+                if (left <= 0) break
+                delay(left)
+            }
+            sleepJob = null
+            sleepTimer = null
+            pause()
+        }
+    }
+
+    fun stopAtEpisodeEnd() {
+        cancelSleepTimer()
+        sleepTimer = SleepTimer.EpisodeEnd
+    }
+
+    fun cancelSleepTimer() {
+        sleepJob?.cancel()
+        sleepJob = null
+        sleepTimer = null
+    }
 
     var episode by mutableStateOf<Episode?>(null)
         private set
@@ -160,7 +205,7 @@ class Playback(
         }
 
     /** Er speelt een aflevering uit de playlist met nog een volgende erachter. */
-    val continuesAfterEnd: Boolean get() = active && nextInPlaylist() != null
+    val continuesAfterEnd: Boolean get() = active && sleepTimer != SleepTimer.EpisodeEnd && nextInPlaylist() != null
 
     private fun nextInPlaylist(): Pair<Episode, Library>? {
         val library = playlistLibrary ?: return null
@@ -191,6 +236,7 @@ class Playback(
         playlistLibrary = library
         advancing = handover
         if (next.id != episode?.id) {
+            if (sleepTimer == SleepTimer.EpisodeEnd) cancelSleepTimer()
             halt()
             unload()
             episode = next
@@ -210,11 +256,13 @@ class Playback(
     }
 
     override fun onEnded() {
-        val next = nextInPlaylist()
+        val stopHere = sleepTimer == SleepTimer.EpisodeEnd
+        val next = if (stopHere) null else nextInPlaylist()
         advancing = next != null
         halt()
         seek(0)
         unload()
+        if (stopHere) cancelSleepTimer()
         if (next != null) choose(next.first, next.second, handover = true) else playlistLibrary = null
     }
 
@@ -303,6 +351,8 @@ class Playback(
     fun play() {
         val episode = episode ?: return
         if (active) return
+        // Liep de slaaptimer af terwijl de telefoon sliep, dan is hij al voorbij (zoals op iOS).
+        (sleepTimer as? SleepTimer.Deadline)?.let { if (clock() >= it.at) cancelSleepTimer() }
         playbackFailed = false
         trace?.let {
             it.begin()

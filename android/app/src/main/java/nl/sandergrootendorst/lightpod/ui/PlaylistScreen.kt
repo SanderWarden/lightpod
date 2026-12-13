@@ -32,14 +32,6 @@ fun PlaylistScreen(library: Library, playback: Playback, select: (Episode) -> Un
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            Text(
-                stringResource(R.string.tab_playlist),
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.content(),
-            )
-        }
         if (library.playlist.isEmpty()) {
             item { Text(stringResource(R.string.playlist_empty), color = Secondary, modifier = Modifier.content()) }
         }

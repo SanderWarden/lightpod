@@ -44,6 +44,18 @@ object LightpodIcons {
         "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM17,13H7v-2h10v2z",
     )
 
+    /** moon: slaaptimer uit. */
+    val Moon = icon(
+        "Moon",
+        "M9.27,4.49c-1.63,7.54 3.75,12.41 7.66,13.8C15.54,19.38 13.81,20 12,20c-4.41,0 -8,-3.59 -8,-8C4,8.55 6.2,5.6 9.27,4.49M11.99,2.01C6.4,1.82 2,6.48 2,12c0,5.52 4.48,10 10,10c3.71,0 6.93,-2.02 8.66,-5.02c-7.51,-0.25 -12.09,-8.43 -8.32,-14.97C12.25,2.01 12.12,2.01 11.99,2.01L11.99,2.01z",
+    )
+
+    /** moon.fill: slaaptimer aan. */
+    val MoonFilled = icon(
+        "MoonFilled",
+        "M12.34,2.02C6.59,1.82 2,6.42 2,12c0,5.52 4.48,10 10,10c3.71,0 6.93,-2.02 8.66,-5.02C13.15,16.73 8.57,8.55 12.34,2.02z",
+    )
+
     /** checkmark */
     val Check = icon("Check", "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z")
 
@@ -80,7 +92,7 @@ object LightpodIcons {
     /** pause.fill */
     val Pause = icon("Pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z")
 
-    /** De pijl van gobackward.15; het getal 15 komt er als tekst in (zie NowPlayingCard). */
+    /** De pijl van gobackward.15; het getal 15 komt er als tekst in (zie MiniPlayer). */
     val Replay = icon(
         "Replay",
         "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z",
