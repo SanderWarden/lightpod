@@ -1,8 +1,10 @@
 package nl.sandergrootendorst.lightpod.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 // Benaderingen van Apple's systeemkleuren in de donkere stand; exact afstemmen in fase 3.
@@ -28,5 +30,9 @@ private val colors = darkColorScheme(
 
 @Composable
 fun LightpodTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors) {
+        // Tekst zonder eigen kleur is wit, net als .primary op iOS. Zonder dit tekent Compose
+        // buiten een Surface zwarte tekst, die op de zwarte achtergrond onzichtbaar is.
+        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+    }
 }
