@@ -5,7 +5,13 @@ plugins {
 
 android {
     namespace = "nl.sandergrootendorst.lightpod"
-    compileSdk = 36
+    // Compose 2026.12 vraagt compileSdk 37.1 of hoger. Dat bepaalt alleen tegen welke API's we compileren;
+    // targetSdk (gedrag op het toestel) blijft 36 en minSdk (oudste Android) 26.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         // Gelijk aan de iOS-app. Na de eerste publicatie in Google Play niet meer te wijzigen.

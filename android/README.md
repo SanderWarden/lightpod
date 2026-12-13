@@ -27,4 +27,4 @@ De APK staat dan in `app/build/outputs/apk/debug/`.
 | Gradle | 9.6.1 |
 | Kotlin | 2.4.21 |
 | Compose BOM | 2026.12.00 |
-| minSdk / targetSdk | 26 (Android 8.0) / 36 (Android 16) |
+| minSdk / targetSdk / compileSdk | 26 (Android 8.0) / 36 (Android 16) / 37.2 |
