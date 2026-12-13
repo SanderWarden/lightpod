@@ -122,7 +122,7 @@ De enige externe bibliotheken zijn AndroidX/Compose en Media3, allebei van Googl
 **Bestandsindeling**, met dezelfde namen als in iOS waar dat kan:
 
 ```
-android/app/src/main/java/<pakketnaam>/
+android/app/src/main/java/nl/sandergrootendorst/lightpod/
   MainActivity.kt      ← MyApp.swift
   Catalog.kt           ← Catalog.swift        (zoeken, RSS, hoesjes)
   EpisodeArchive.kt    ← EpisodeArchive.swift (SQLite)
@@ -261,17 +261,15 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
 - **Taal:** Engels, zoals de iOS-app.
 - **Zoekland:** NL, zoals de iOS-app. Verandert dat in iOS, dan verandert het in Android mee.
 - **Code:** iOS en Android staan in deze repository.
+- **Pakketnaam (`applicationId`):** `nl.sandergrootendorst.lightpod`, net als de iOS-app (`PRODUCT_BUNDLE_IDENTIFIER`). Na de eerste publicatie in Google Play kan die niet meer veranderen.
 - **Logo:** er komt een SVG-versie. Daaruit maken we het Android-icoon.
 
 ### Nog open
 
-1. **Pakketnaam (`applicationId`).** Die kan na de eerste publicatie in Google Play niet meer veranderen. Tot die tijd kan het wel.
-   - Voorstel: `nl.sandergrootendorst.lightpod`. Dat is dezelfde naam als de iOS-app (`PRODUCT_BUNDLE_IDENTIFIER`), dus beide apps heten intern hetzelfde.
-   - Alternatief: het kortere `nl.lightpod`, op basis van het domein lightpod.nl.
-2. **Wat voor Play-account het is.**
+1. **Wat voor Play-account het is.**
    - Een organisatie-account, of een persoonlijk account van vóór 13 november 2023: geen extra eis.
    - Een persoonlijk account van daarna: Google eist eerst een gesloten test met minstens 12 testers, 14 dagen lang (fase 6).
-3. **Licentie** voor de repository, en een afspraak over het gebruik van de Android-code.
+2. **Licentie** voor de repository, en een afspraak over het gebruik van de Android-code.
 
 ## 6. Gelijk blijven met iOS
 
