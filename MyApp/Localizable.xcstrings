@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld min" : {
+
+    },
     "%lld min remaining" : {
 
     },
@@ -14,6 +17,9 @@
 
     },
     "Back 15 seconds" : {
+
+    },
+    "Cancel timer" : {
 
     },
     "Check for new episodes" : {
@@ -49,6 +55,9 @@
     "Downloads" : {
 
     },
+    "End of episode" : {
+
+    },
     "Episodes" : {
 
     },
@@ -71,6 +80,12 @@
 
     },
     "No podcasts followed yet" : {
+
+    },
+    "Off" : {
+
+    },
+    "On" : {
 
     },
     "Pause" : {
@@ -118,10 +133,19 @@
     "Show More Episodes" : {
 
     },
+    "Sleep timer" : {
+
+    },
     "Starting…" : {
 
     },
     "Stop refreshing" : {
+
+    },
+    "Stops at %@" : {
+
+    },
+    "Stops at the end of this episode" : {
 
     },
     "Unfollow" : {

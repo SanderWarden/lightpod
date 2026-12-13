@@ -4,6 +4,38 @@ import Observation
 import os
 
 @MainActor @Observable final class Playback {
+    enum SleepTimer: Equatable {
+        case deadline(Date)
+        case episodeEnd
+    }
+
+    private(set) var sleepTimer: SleepTimer?
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
+
+    func setSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        let seconds = minutes * 60
+        sleepTimer = .deadline(Date.now.addingTimeInterval(Double(seconds)))
+        sleepTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.cancelSleepTimer()
+            self.resumeAfterInterruption = false
+            self.pause()
+        }
+    }
+
+    func stopAtEpisodeEnd() {
+        cancelSleepTimer()
+        sleepTimer = .episodeEnd
+    }
+
+    func cancelSleepTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepTimer = nil
+    }
+
     private(set) var episode: Episode?
     private(set) var active = false
     private(set) var playbackFailed = false
@@ -83,6 +115,11 @@ import os
             model.pause()
             model.seek(0)
             model.unload()
+            if model.sleepTimer == .episodeEnd {
+                model.cancelSleepTimer()
+                model.playlistLibrary = nil
+                return
+            }
             if let library = model.playlistLibrary, let current = model.episode,
                let index = library.playlist.firstIndex(where: { $0.id == current.id }), index + 1 < library.playlist.count {
                 model.playFromPlaylist(library.playlist[index + 1], library: library)
@@ -131,6 +168,7 @@ import os
     func select(_ next: Episode) {
         playlistLibrary = nil
         if next.id != episode?.id {
+            if sleepTimer == .episodeEnd { cancelSleepTimer() }
             pause()
             unload()
             episode = next

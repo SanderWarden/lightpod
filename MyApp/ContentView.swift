@@ -49,6 +49,7 @@ struct ContentView: View {
                         }
                         .accessibilityElement(children: .combine)
                         Spacer(minLength: 4)
+                        sleepTimerMenu
                         if playback.playbackFailed {
                             Button("Retry") { playback.play() }
                                 .buttonStyle(.bordered)
@@ -81,6 +82,29 @@ struct ContentView: View {
             playback.setVisible(value == .active)
             if value == .active { listDate = .now }
         }
+    }
+
+    private var sleepTimerMenu: some View {
+        Menu {
+            if case let .deadline(date) = playback.sleepTimer {
+                Text("Stops at \(date.formatted(date: .omitted, time: .shortened))")
+            } else if playback.sleepTimer == .episodeEnd {
+                Text("Stops at the end of this episode")
+            }
+            ForEach([15, 30, 45, 60], id: \.self) { minutes in
+                Button("\(minutes) min") { playback.setSleepTimer(minutes: minutes) }
+            }
+            Button("End of episode") { playback.stopAtEpisodeEnd() }
+            if playback.sleepTimer != nil {
+                Button("Cancel timer") { playback.cancelSleepTimer() }
+            }
+        } label: {
+            Image(systemName: playback.sleepTimer == nil ? "moon" : "moon.fill")
+                .foregroundStyle(playback.sleepTimer == nil ? Color.secondary : Color.mint)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(playback.sleepTimer == nil ? "Off" : "On")
     }
 
     @ViewBuilder private var playbackStatus: some View {
