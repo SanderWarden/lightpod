@@ -4,6 +4,7 @@ import nl.sandergrootendorst.lightpod.Fixtures.DAY
 import nl.sandergrootendorst.lightpod.Fixtures.FEED
 import nl.sandergrootendorst.lightpod.Fixtures.episode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,5 +169,44 @@ class EpisodeArchiveTest {
         assertEquals(FeedValidators("\"two\"", null), archive.validators()[FEED])
         apply(FeedValidators())
         assertTrue(archive.validators().isEmpty())
+    }
+
+    private val audio = "https://cdn.example.com/audio/1.mp3"
+
+    @Test
+    fun positionIsZeroUntilSaved() {
+        assertEquals(0.0, archive.position(audio), 0.0)
+    }
+
+    @Test
+    fun savePositionCountsOnlyRealChanges() {
+        assertEquals(1, archive.savePosition(12.5, audio))
+        assertEquals(12.5, archive.position(audio), 0.0)
+        assertEquals(0, archive.savePosition(12.5, audio))
+        assertEquals(1, archive.savePosition(80.25, audio))
+        assertEquals(80.25, archive.position(audio), 0.0)
+    }
+
+    @Test
+    fun markHeardIsNewOnlyOnce() {
+        assertTrue(archive.markHeard(audio))
+        assertFalse(archive.markHeard(audio))
+    }
+
+    @Test
+    fun positionAndHeardDoNotOverwriteEachOther() {
+        archive.savePosition(42.0, audio)
+        assertTrue(archive.markHeard(audio))
+        assertEquals(42.0, archive.position(audio), 0.0)
+        archive.savePosition(50.0, audio)
+        assertFalse(archive.markHeard(audio))
+        assertEquals(50.0, archive.position(audio), 0.0)
+    }
+
+    @Test
+    fun aHeardEpisodeWithoutPositionStartsAtZero() {
+        archive.markHeard(audio)
+        assertEquals(0.0, archive.position(audio), 0.0)
+        assertEquals(1, archive.savePosition(3.0, audio))
     }
 }

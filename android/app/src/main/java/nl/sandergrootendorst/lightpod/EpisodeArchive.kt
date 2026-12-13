@@ -5,7 +5,8 @@ import java.util.Calendar
 
 // Tegenhanger van EpisodeArchive.swift: dezelfde tabellen en queries.
 // Verschil: Android 8 heeft SQLite 3.18 en kent nog geen UPSERT (ON CONFLICT … DO UPDATE).
-// Die queries zijn omgeschreven naar INSERT OR IGNORE + UPDATE, of naar een losse INSERT of UPDATE.
+// Die queries zijn omgeschreven naar INSERT OR IGNORE + UPDATE, of naar een losse INSERT of UPDATE,
+// met hetzelfde aantal gewijzigde rijen als op iOS.
 // Er zijn geen migraties: Android begint schoon (PLAN.md, hoofdstuk 3).
 
 /** De database zelf. Op de telefoon Androids SQLite (AndroidDatabase.kt), in de tests een gewone SQLite. */
@@ -129,6 +130,34 @@ class EpisodeArchive(private val db: Sql) {
             count += 1
         }
         return count
+    }
+
+    /** De opgeslagen luisterpositie in seconden, of 0. */
+    @Synchronized
+    fun position(url: String): Double =
+        db.query("SELECT position FROM history WHERE audio=?", listOf(url)) { it.text(0) }
+            .firstOrNull()?.toDoubleOrNull() ?: 0.0
+
+    /**
+     * Slaat de positie op. Geeft het aantal gewijzigde rijen: 1 als de positie nieuw of anders is, 0 als hij gelijk bleef.
+     * iOS: INSERT … ON CONFLICT(audio) DO UPDATE SET position=… WHERE position<>….
+     */
+    @Synchronized
+    fun savePosition(position: Double, url: String): Int = db.transaction {
+        val value = number(position)
+        val inserted = db.execute("INSERT OR IGNORE INTO history(audio,position) VALUES(?,?)", listOf(url, value))
+        if (inserted > 0) inserted
+        else db.execute("UPDATE history SET position=? WHERE audio=? AND position<>?", listOf(value, url, value))
+    }
+
+    /**
+     * Markeert een aflevering als beluisterd. Geeft true als dat nieuw is.
+     * iOS: INSERT … ON CONFLICT(audio) DO UPDATE SET heard=1 WHERE heard=0.
+     */
+    @Synchronized
+    fun markHeard(url: String): Boolean = db.transaction {
+        db.execute("INSERT OR IGNORE INTO history(audio,heard) VALUES(?,1)", listOf(url)) == 1 ||
+            db.execute("UPDATE history SET heard=1 WHERE audio=? AND heard=0", listOf(url)) == 1
     }
 
     @Synchronized

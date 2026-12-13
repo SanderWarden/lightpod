@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Voor zoeken, feeds en (later) audio. Verder geen toestemmingen. -->
+    <!-- Voor zoeken, feeds en audio. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Afspelen op de achtergrond, met de mediamelding (PLAN.md, hoofdstuk 3). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- De telefoon wakker houden met het scherm uit, alleen zolang er iets speelt. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:icon="@mipmap/ic_launcher"
@@ -19,6 +24,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- De mediadienst: melding, vergrendelscherm en koptelefoonknoppen. -->
+        <service
+            android:name=".PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
