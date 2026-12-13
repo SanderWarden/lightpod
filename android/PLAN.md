@@ -222,7 +222,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - een stream afspelen;
   - foutmeldingen.
 - De kaart met wat er nu speelt, en tikken op een afleveringsregel.
-- Uitgewerkt (december 2026), met Media3 1.12.0:
+- Uitgewerkt (december 2026), met Media3 1.11.1:
   - `Playback.kt` bevat alle keuzes van `Playback.swift`; de speler zit erachter (`AudioPlayer`), zodat de keuzes met een nepspeler te testen zijn.
   - `PlaybackService.kt` bevat de speler (ExoPlayer) en de mediadienst. Opdrachten van de melding, het vergrendelscherm en de koptelefoon lopen via `Playback`, net als `MPRemoteCommandCenter` op iOS. Alleen afspelen, pauze, afspelen/pauze en 15 seconden terug; er is geen schuifbalk.
   - Bij pauze gaat de dienst meteen van de voorgrond (Media3 wacht standaard 10 minuten). Veeg je de melding weg, dan laat de app de aflevering los en stopt de dienst.

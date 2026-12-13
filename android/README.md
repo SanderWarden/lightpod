@@ -35,5 +35,5 @@ De unittests (met verzonnen feeds en een nepspeler) draai je met:
 | Gradle | 9.6.1 |
 | Kotlin | 2.4.21 |
 | Compose BOM | 2026.12.00 |
-| Media3 | 1.12.0 |
+| Media3 | 1.11.1 |
 | minSdk / targetSdk / compileSdk | 26 (Android 8.0) / 36 (Android 16) / 37.2 |
