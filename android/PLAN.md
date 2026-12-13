@@ -170,7 +170,7 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Die voorgrond moet kleiner. De punten van de driehoek liggen nu op een cirkel van ongeveer 91% van de breedte, terwijl de veilige zone een cirkel van 61% is. Op ronde iconen zouden de punten dus worden afgesneden.
    - Daarom zetten we de driehoek opnieuw in het midden (nodig: een cirkel van ~83%) en verkleinen we hem tot ongeveer 70%. We controleren dat met een ronde en een afgeronde uitsnede.
    - Er komt ook een monochrome laag bij, voor de thema-iconen van Android 13+.
-   - De bron is het SVG-logo, dat eraan komt.
+   - De bron is `android/lightpod.svg`. Uitgewerkt in fase 0: de driehoek staat op het middelpunt van zijn omsluitende cirkel en is verkleind tot een cirkel van 60 dp, zodat hij net zo groot oogt als op iOS en binnen de veilige zone van 66 dp blijft (`res/drawable/ic_launcher_*.xml`).
 
 ## 4. Fasen
 
@@ -262,7 +262,7 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
 - **Zoekland:** NL, zoals de iOS-app. Verandert dat in iOS, dan verandert het in Android mee.
 - **Code:** iOS en Android staan in deze repository.
 - **Pakketnaam (`applicationId`):** `nl.sandergrootendorst.lightpod`, net als de iOS-app (`PRODUCT_BUNDLE_IDENTIFIER`). Na de eerste publicatie in Google Play kan die niet meer veranderen.
-- **Logo:** er komt een SVG-versie. Daaruit maken we het Android-icoon.
+- **Logo:** `android/lightpod.svg` is de bron van het Android-icoon.
 
 ### Nog open
 
