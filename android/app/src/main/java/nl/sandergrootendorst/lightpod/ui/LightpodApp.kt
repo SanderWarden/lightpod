@@ -99,16 +99,10 @@ fun LightpodApp(library: Library, playback: Playback) {
                         !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
                             Progress(stringResource(R.string.loading_library))
                         }
-                        // Na kiezen ga je naar Episodes, zoals op iOS.
-                        destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback) { episode ->
-                            playback.select(episode)
-                            select(Destination.Episodes)
-                        }
-                        // Vanuit de playlist kiezen: na afloop volgt de volgende, en je gaat naar Episodes.
-                        else -> PlaylistScreen(library, playback) { episode ->
-                            playback.playFromPlaylist(episode, library)
-                            select(Destination.Episodes)
-                        }
+                        // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
+                        destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback, playback::select)
+                        // Vanuit de playlist kiezen: na afloop volgt de volgende.
+                        else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
                     }
                 }
             }

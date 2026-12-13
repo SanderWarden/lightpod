@@ -25,6 +25,8 @@
     <string name="forward_15_seconds">Forward 15 seconds</string>
     <string name="minutes_remaining">%1$d min remaining</string>
     <string name="playback_position">Playback position</string>
+    <string name="couldnt_play_episode">Couldn’t play episode</string>
+    <string name="retry">Retry</string>
     <string name="plays_episode">Plays this episode.</string>
     <string name="pauses_episode">Pauses this episode.</string>
 

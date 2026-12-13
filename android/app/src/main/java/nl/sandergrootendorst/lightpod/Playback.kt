@@ -76,6 +76,15 @@ interface AudioPlayer {
     }
 }
 
+/**
+ * Een tijdmeting van "afspelen" tot "er klinkt geluid", voor de meetprogramma's van ontwikkelaars
+ * (OSSignposter op iOS). Kost niets als er niet gemeten wordt; gaat nergens heen.
+ */
+interface StartupTrace {
+    fun begin()
+    fun end(outcome: String)
+}
+
 /** Waar de laatst gekozen aflevering bewaard wordt (UserDefaults "episode" op iOS). */
 interface PlaybackSettings {
     var episode: String?
@@ -88,6 +97,7 @@ class Playback(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val startingDelayMs: Long = 500,
+    private val trace: StartupTrace? = null,
 ) : AudioPlayer.Listener {
 
     var episode by mutableStateOf<Episode?>(null)
@@ -96,6 +106,11 @@ class Playback(
         private set
     var showsStarting by mutableStateOf(false)
         private set
+
+    /** Afspelen is mislukt: de status zegt "Couldn’t play episode" en de minispeler toont Retry. */
+    var playbackFailed by mutableStateOf(false)
+        private set
+    private var tracing = false
     var message by mutableStateOf<Message?>(null)
 
     /** Hele minuten die nog over zijn ("N min remaining"), of null als de lengte niet bekend is. */
@@ -188,6 +203,7 @@ class Playback(
 
     override fun onPlaying() {
         val episode = episode ?: return
+        endStartupTrace("playing")
         advancing = false
         finishStartup()
         markListened(episode)
@@ -287,6 +303,11 @@ class Playback(
     fun play() {
         val episode = episode ?: return
         if (active) return
+        playbackFailed = false
+        trace?.let {
+            it.begin()
+            tracing = true
+        }
         active = true
         configureTimeObserver()
         startup = scope.launch {
@@ -318,8 +339,15 @@ class Playback(
         halt()
     }
 
+    private fun endStartupTrace(outcome: String) {
+        if (!tracing) return
+        tracing = false
+        trace?.end(outcome)
+    }
+
     /** Pauzeren zonder de overstap naar de volgende uit de playlist af te breken. */
     private fun halt() {
+        endStartupTrace("cancelled")
         val cancellingStart = startup != null
         finishStartup()
         active = false
@@ -337,6 +365,8 @@ class Playback(
     }
 
     private fun fail() {
+        endStartupTrace("failed")
+        playbackFailed = true
         pause()
         unload()
         message = Message.PlayFailed

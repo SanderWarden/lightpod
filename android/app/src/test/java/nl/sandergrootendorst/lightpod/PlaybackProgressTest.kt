@@ -151,6 +151,59 @@ class PlaybackProgressTest {
     }
 
     @Test
+    fun aFailureShowsRetryUntilYouPlayAgain() = runBlocking {
+        val playback = playback()
+        playback.select(first)
+        playback.awaitHistory()
+        assertFalse(playback.playbackFailed)
+        player.listener?.onFailed()
+        assertTrue(playback.playbackFailed)
+        assertFalse(playback.active)
+        playback.play()
+        assertFalse("Retry haalt de fout weg", playback.playbackFailed)
+        playback.awaitHistory()
+        player.sound()
+        playback.pause()
+    }
+
+    @Test
+    fun choosingAnotherEpisodeAfterAFailureClearsIt() = runBlocking {
+        val playback = playback()
+        playback.select(first)
+        player.listener?.onFailed()
+        playback.select(second)
+        assertFalse(playback.playbackFailed)
+        playback.awaitHistory()
+        playback.pause()
+    }
+
+    private class RecordingTrace : StartupTrace {
+        val events = mutableListOf<String>()
+        override fun begin() {
+            events += "begin"
+        }
+        override fun end(outcome: String) {
+            events += outcome
+        }
+    }
+
+    @Test
+    fun theStartupTimingEndsOnceWithItsOutcome() = runBlocking {
+        val trace = RecordingTrace()
+        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, trace = trace)
+        playback.select(first)
+        playback.awaitHistory()
+        player.sound()
+        player.sound()
+        playback.pause()
+        playback.play()
+        playback.pause()
+        playback.play()
+        player.listener?.onFailed()
+        assertEquals(listOf("begin", "playing", "begin", "cancelled", "begin", "failed"), trace.events)
+    }
+
+    @Test
     fun anotherEpisodeForgetsTheLength() = runBlocking {
         val playback = playback()
         playback.start()

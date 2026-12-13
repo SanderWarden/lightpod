@@ -1,6 +1,6 @@
 # Lightpod voor Android: plan
 
-Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`, bijgewerkt met `01ac5ca` (minispeler, schuifbalk en tussentijds opslaan). De Android-app komt in deze map, `android/`.
+Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`, bijgewerkt met `01ac5ca` (minispeler, schuifbalk en tussentijds opslaan) en `a1a3bff` (blijven op het tabblad, Retry, alle downloads). De Android-app komt in deze map, `android/`.
 
 ## In het kort
 
@@ -22,7 +22,7 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
   - Een aflevering blijft één maand na publicatie zichtbaar. Ontbreekt de datum, dan telt de eerste keer dat de app hem zag.
   - Beluisterde afleveringen blijven altijd staan.
 - **Verversknop**: zoekt alléén op jouw verzoek naar nieuwe afleveringen. Er is geen automatische controle op de achtergrond. Tijdens het verversen wordt de knop een stopknop.
-- **Downloads**: gedownloade afleveringen van de afgelopen maand, plus de gedownloade afleveringen die al beluisterd zijn.
+- **Downloads**: alle gedownloade afleveringen, nieuwste download eerst (sinds `a1a3bff`; daarvoor alleen die van de afgelopen maand en de beluisterde).
 - Foutmeldingen staan als grijze tekst onderaan.
 
 ### Podcasts
@@ -62,6 +62,9 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 - **Minispeler** (sinds iOS-commit `01ac5ca`): zodra er een aflevering gekozen is, staat onderaan elk tabblad een balk met de podcast, de titel, de resttijd, 15 seconden vooruit, afspelen/pauze en een **schuifbalk** met de verstreken tijd en de lengte. Laat je de schuifbalk los, dan springt de aflevering naar die plek.
 - De schuifbalk en de resttijd lopen alleen mee (één keer per seconde) als de app in beeld is. Op de achtergrond wordt niets bijgewerkt.
 - Na elke 5 minuten luisteren wordt de positie tussentijds opgeslagen. Op de achtergrond gebeurt dat met een markering op die plek in de aflevering, zonder steeds te controleren.
+- Lukt afspelen niet, dan staat er "Couldn’t play episode" onder de titel en toont de minispeler in plaats van zijn knoppen de knop "Retry" (sinds `a1a3bff`).
+- Kies je een aflevering op het tabblad Podcasts of Playlist, dan blijf je op dat tabblad; de minispeler laat zien wat er speelt (sinds `a1a3bff`; daarvoor ging de app naar Episodes).
+- Voor ontwikkelaars: de tijd van "afspelen" tot "er klinkt geluid" is te meten ("Play to player start"; op Android in de profiler van Android Studio, vanaf Android 10). Er gaat niets het toestel uit.
 - Na een herstart weet de app nog welke aflevering je het laatst koos.
 
 ### Onder de motorkap
@@ -249,7 +252,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 - De teksten staan in `strings.xml`, in het Engels en met dezelfde zinnen als iOS, zodat vertalen later makkelijk is.
 - Toegankelijkheid: dezelfde knoplabels als op iOS (voor TalkBack) en knoppen van minstens 48 dp.
 - Uitgewerkt (december 2026):
-  - Het tabblad Playlist (`ui/PlaylistScreen.kt`): de afleveringen in de volgorde van toevoegen, de lege staat, en na kiezen naar Episodes. Kies je daar een aflevering, dan start na afloop de volgende uit de playlist zoals die op dat moment is (`Playback.playFromPlaylist`). Is het de laatste, of haalde je hem intussen uit de playlist, dan stopt het afspelen.
+  - Het tabblad Playlist (`ui/PlaylistScreen.kt`): de afleveringen in de volgorde van toevoegen, en de lege staat. (Na kiezen ging de app eerst naar Episodes; sinds iOS `a1a3bff` blijf je op het tabblad.) Kies je daar een aflevering, dan start na afloop de volgende uit de playlist zoals die op dat moment is (`Playback.playFromPlaylist`). Is het de laatste, of haalde je hem intussen uit de playlist, dan stopt het afspelen.
   - Elke afleveringsregel heeft de knop + / ✓ (op het Playlist-tabblad –), met de labels "Add to playlist" en "Remove from playlist". De playlist staat in `collection_items`, net als op iOS, en blijft na een herstart bewaard.
   - Is de titel naast de knoppen smaller dan 186 punten (meegeschaald met de lettergrootte), dan schuiven de knoppen onder de titel, rechts uitgelijnd. Zo werkt `ViewThatFits` op iOS ook.
   - Alle teksten staan in `strings.xml`, ook de meldingen van `Library` en `Playback`. Die geven nu een melding-type door (`Message.kt`), en het scherm zoekt de zin op.
@@ -259,7 +262,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 - **Klaar als** op de telefoon:
   - + zet een aflevering in de playlist, ✓ laat zien dat hij erin staat, en op het Playlist-tabblad haalt – hem eruit;
   - de playlist staat in de volgorde van toevoegen en is er na het wegvegen en weer openen van de app nog;
-  - een aflevering kiezen in de playlist speelt hem af en gaat naar Episodes;
+  - een aflevering kiezen in de playlist speelt hem af (je blijft op het tabblad, zie `a1a3bff`);
   - na afloop start de volgende uit de playlist vanzelf, ook met het scherm uit; na de laatste stopt het;
   - met grote letters (Instellingen → Lettergrootte op het grootst) schuift de knop onder de titel;
   - TalkBack leest de knoppen voor met dezelfde namen als op iOS;
@@ -313,11 +316,13 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `01ac5ca`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `a1a3bff`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/PlaybackBar.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
-  - het opslaan na 5 minuten op de achtergrond gebruikt een `PlayerMessage` van ExoPlayer op die plek, de tegenhanger van `addBoundaryTimeObserver`.
+  - het opslaan na 5 minuten op de achtergrond gebruikt een `PlayerMessage` van ExoPlayer op die plek, de tegenhanger van `addBoundaryTimeObserver`;
+  - de schuifbalk is zelf getekend (een dunne lijn met een ronde witte knop, zoals een iOS-slider), niet de standaardbalk van Material.
+- `a1a3bff` is in dezelfde PR nagebouwd: blijven op het tabblad na kiezen, "Couldn’t play episode" en Retry, en de tijdmeting (`StartupTrace`, met Androids `Trace` in plaats van `OSSignposter`). Alle downloads tonen komt met de downloads in fase 4.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

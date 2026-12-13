@@ -1,6 +1,8 @@
 package nl.sandergrootendorst.lightpod.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -18,18 +22,23 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -51,10 +60,12 @@ import java.util.Locale
 // (safeAreaInset) in ContentView.swift, sinds iOS-commit 01ac5ca. De balk loopt alleen mee
 // zolang de app in beeld is (Playback.setVisible); op de achtergrond wordt hij niet bijgewerkt.
 
-/** "Starting…" zolang het starten duurt, daarna "N min remaining" als de lengte bekend is. */
+/** "Couldn’t play episode" na een fout, "Starting…" zolang het starten duurt, anders "N min remaining". */
 @Composable
 fun PlaybackStatus(playback: Playback) {
-    if (playback.showsStarting) {
+    if (playback.playbackFailed) {
+        Text(stringResource(R.string.couldnt_play_episode), style = MaterialTheme.typography.bodySmall, color = Color.White)
+    } else if (playback.showsStarting) {
         Text(stringResource(R.string.starting), style = MaterialTheme.typography.bodySmall, color = Color.White)
     } else {
         playback.remainingMinutes?.let {
@@ -102,22 +113,16 @@ fun PlaybackBar(playback: Playback, modifier: Modifier = Modifier) {
     val stamp = timestamp(position.toLong())
     val canScrub = playback.canScrub
     Column(modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        Slider(
-            value = position,
-            onValueChange = { draft = it },
-            onValueChangeFinished = {
+        ScrubBar(
+            fraction = if (end > 0) position / end else 0f,
+            enabled = canScrub,
+            onDrag = { draft = it * end },
+            onRelease = {
                 draft?.let { playback.scrub(it.toLong()) }
                 draft = null
             },
-            valueRange = 0f..end,
-            enabled = canScrub,
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Mint,
-                inactiveTrackColor = secondary(0.3f),
-            ),
             // TalkBack: "Playback position", de tijd als waarde, en vegen gaat 15 seconden per stap (zoals iOS).
-            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
+            modifier = Modifier.clearAndSetSemantics {
                 contentDescription = label
                 stateDescription = stamp
                 progressBarRangeInfo = ProgressBarRangeInfo(position, 0f..end, steps = maxOf(0, (duration / 15_000).toInt() - 1))
@@ -137,6 +142,56 @@ fun PlaybackBar(playback: Playback, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * De schuifbalk zelf, zoals een iOS-slider: een dunne lijn (mint tot waar je bent) met een ronde
+ * witte knop. Zelf getekend, zodat hij niet meeverandert met de stijl van Material.
+ * Slepen verplaatst de knop; loslaten springt naar die plek.
+ */
+@Composable
+private fun ScrubBar(
+    fraction: Float,
+    enabled: Boolean,
+    onDrag: (Float) -> Unit,
+    onRelease: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val drag by rememberUpdatedState(onDrag)
+    val release by rememberUpdatedState(onRelease)
+    val touch = if (!enabled) Modifier else Modifier.pointerInput(Unit) {
+        val radius = THUMB_RADIUS.toPx()
+        fun at(x: Float) = ((x - radius) / (size.width - 2 * radius)).coerceIn(0f, 1f)
+        detectHorizontalDragGestures(
+            onDragStart = { drag(at(it.x)) },
+            onDragEnd = { release() },
+            onDragCancel = { release() },
+        ) { change, _ ->
+            change.consume()
+            drag(at(change.position.x))
+        }
+    }
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .then(touch)
+    ) {
+        val radius = THUMB_RADIUS.toPx()
+        val y = size.height / 2
+        val line = 4.dp.toPx()
+        val x = radius + fraction.coerceIn(0f, 1f) * (size.width - 2 * radius)
+        drawLine(TrackFill, Offset(radius, y), Offset(size.width - radius, y), line, StrokeCap.Round)
+        drawLine(Mint, Offset(radius, y), Offset(x, y), line, StrokeCap.Round)
+        drawCircle(Color.Black.copy(alpha = 0.25f), radius + 0.5.dp.toPx(), Offset(x, y + 1.dp.toPx()))
+        drawCircle(Color.White, radius, Offset(x, y))
+    }
+}
+
+private val THUMB_RADIUS = 14.dp
+
+// Apple's systemFill in de donkere stand (R120 G120 B128 op 36%): het nog niet gespeelde deel.
+private val TrackFill = Color(0x5C787880)
 
 /** 4:05, of 1:02:05 vanaf een uur. */
 fun timestamp(ms: Long): String {
@@ -184,13 +239,23 @@ fun MiniPlayer(playback: Playback) {
                 )
                 PlaybackStatus(playback)
             }
-            ForwardButton(playback)
-            RoundButton(
-                label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
-                background = Mint,
-                onClick = playback::toggle,
-            ) {
-                Icon(if (playback.active) LightpodIcons.Pause else LightpodIcons.Play, contentDescription = null, tint = Color.Black)
+            if (playback.playbackFailed) {
+                // Na een fout: alleen opnieuw proberen.
+                OutlinedButton(
+                    onClick = playback::play,
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = secondary(0.15f), contentColor = Mint),
+                    border = null,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.retry)) }
+            } else {
+                ForwardButton(playback)
+                RoundButton(
+                    label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
+                    background = Mint,
+                    onClick = playback::toggle,
+                ) {
+                    Icon(if (playback.active) LightpodIcons.Pause else LightpodIcons.Play, contentDescription = null, tint = Color.Black)
+                }
             }
         }
         key(episode.id) { PlaybackBar(playback, width) }
