@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,8 +17,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
 
-// Tegenhanger van Library in AudioCache.swift. In deze stap: volgen en verversen.
-// Playlist en downloads komen later.
+// Tegenhanger van Library in AudioCache.swift: volgen, verversen en de playlist.
+// Downloads komen in fase 4.
 
 class Library(
     val archive: EpisodeArchive,
@@ -28,10 +29,16 @@ class Library(
         private set
     var archiveVersion by mutableIntStateOf(0)
         private set
-    var message by mutableStateOf<String?>(null)
+    var message by mutableStateOf<Message?>(null)
     var refreshing by mutableStateOf(false)
         private set
     var isLoaded by mutableStateOf(false)
+        private set
+
+    /** De playlist, in de volgorde waarin je de afleveringen toevoegde. */
+    var playlist by mutableStateOf<List<Episode>>(emptyList())
+        private set
+    var playlistIDs by mutableStateOf<Set<String>>(emptySet())
         private set
 
     /** Het moment waarop de lijsten gelden; wordt bijgewerkt bij openen van de app en wisselen van tabblad (listDate op iOS). */
@@ -42,15 +49,51 @@ class Library(
     suspend fun loadIfNeeded() {
         if (isLoaded || loading) return
         loading = true
+        val restored: List<Episode>
         try {
             follows = withContext(io) { archive.start() }
+            restored = withContext(io) { archive.restoreCollections() }.second
         } catch (error: Exception) {
-            message = "Couldn’t open your episode library. " + error.description
+            message = Message.LibraryUnavailable(error.description)
             loading = false
             return
         }
+        playlist = restored
+        playlistIDs = restored.mapTo(HashSet()) { it.id }
         isLoaded = true
         loading = false
+    }
+
+    private val changingPlaylist = HashSet<String>()
+
+    /**
+     * Voor de knop + / ✓ / – (Task { await library.togglePlaylist(…) } op iOS). Het opslaan loopt
+     * in de bibliotheek zelf, zodat het doorgaat als de regel intussen van het scherm verdwijnt.
+     */
+    fun startTogglePlaylist(episode: Episode) {
+        scope.launch { togglePlaylist(episode) }
+    }
+
+    /** De knop + / ✓ / –: zet de aflevering achteraan in de playlist, of haalt hem eruit. */
+    suspend fun togglePlaylist(episode: Episode) {
+        if (!changingPlaylist.add(episode.id)) return
+        try {
+            if (episode.id in playlistIDs) {
+                withContext(io) { archive.removeItem(episode.id, EpisodeArchive.Collection.Playlist) }
+                playlistIDs = playlistIDs - episode.id
+                playlist = playlist.filter { it.id != episode.id }
+            } else {
+                withContext(io) { archive.insertItem(episode, EpisodeArchive.Collection.Playlist) }
+                playlistIDs = playlistIDs + episode.id
+                playlist = playlist + episode
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            message = Message.PlaylistNotSaved
+        } finally {
+            changingPlaylist.remove(episode.id)
+        }
     }
 
     suspend fun toggle(url: String, title: String, episodes: List<Episode>, validators: FeedValidators = FeedValidators()) {
@@ -59,7 +102,7 @@ class Library(
             follows = withContext(io) { archive.setFollowed(follow, FollowedPodcast(title, url, episodes), validators) }
             archiveVersion += 1
         } catch (error: Exception) {
-            message = error.description
+            message = Message.Error(error.description)
         }
     }
 
@@ -92,7 +135,7 @@ class Library(
         val headers = try {
             withContext(io) { archive.validators() }
         } catch (error: Exception) {
-            message = error.description
+            message = Message.Error(error.description)
             return
         }
         val pending = LinkedHashMap<String, MutableList<FollowedPodcast>>()
@@ -127,7 +170,7 @@ class Library(
             val url = result.podcast.url
             val host = host(url)
             if (pending[host]?.isNotEmpty() == true) hosts.add(host)
-            if (result.failed) message = "Couldn’t refresh episodes for ${result.podcast.title}."
+            if (result.failed) message = Message.RefreshFailed(result.podcast.title)
             result.feed?.let { batches.add(url to it) }
             if (batches.size == 5) {
                 commitRefresh(batches.toList())
@@ -141,7 +184,7 @@ class Library(
         try {
             if (withContext(io) { archive.apply(batches) } > 0) archiveVersion += 1
         } catch (error: Exception) {
-            message = error.description
+            message = Message.Error(error.description)
         }
     }
 

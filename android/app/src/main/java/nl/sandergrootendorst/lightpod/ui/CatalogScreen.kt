@@ -217,7 +217,7 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
                 )
             }
         }
-        library.message?.let { item { Text(it, color = Secondary, modifier = Modifier.content()) } }
+        library.message?.let { item { Text(it.text(), color = Secondary, modifier = Modifier.content()) } }
         if (state.loading) item { Progress(stringResource(R.string.loading), Modifier.padding(16.dp)) }
         state.message?.let { item { Text(stringResource(it), color = Secondary, modifier = Modifier.content().padding(16.dp)) } }
 
@@ -226,7 +226,7 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
                 item { SectionTitle(stringResource(R.string.episodes_header)) }
             }
             items(state.episodes) { episode ->
-                Box(Modifier.content()) { EpisodeRow(episode, playback, select, podcastDetail = true) }
+                Box(Modifier.content()) { EpisodeRow(episode, playback, library, select, podcastDetail = true) }
             }
             if (state.moreEpisodes && feedURL != null) {
                 item {
@@ -353,7 +353,7 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
     Row(
         modifier = Modifier
             .content()
-            .background(Secondary.copy(alpha = 0.09f), RoundedCornerShape(14.dp))
+            .background(secondary(0.09f), RoundedCornerShape(14.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -375,7 +375,7 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
             )
         }
         if (state.query.isNotEmpty()) {
-            IconButton(onClick = state::clear, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = state::clear, modifier = Modifier.size(48.dp)) {
                 Icon(LightpodIcons.Clear, contentDescription = stringResource(R.string.clear_search), tint = Secondary)
             }
         }

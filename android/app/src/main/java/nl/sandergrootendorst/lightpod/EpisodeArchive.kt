@@ -132,6 +132,33 @@ class EpisodeArchive(private val db: Sql) {
         return count
     }
 
+    /** De twee lijsten in collection_items, net als EpisodeArchive.Collection op iOS. Downloads komen in fase 4. */
+    enum class Collection(val key: String) { Playlist("playlist"), Downloads("downloads") }
+
+    /**
+     * Leest de lijsten: downloads nieuwste eerst, de playlist in de volgorde van toevoegen.
+     * iOS zet hier eerst oude UserDefaults om (migratie 3); Android heeft die nooit gehad.
+     */
+    @Synchronized
+    fun restoreCollections(): Pair<List<Episode>, List<Episode>> {
+        val downloads = decoded("SELECT payload FROM collection_items WHERE collection='downloads' ORDER BY ordinal DESC", emptyList())
+        val playlist = decoded("SELECT payload FROM collection_items WHERE collection='playlist' ORDER BY ordinal", emptyList())
+        return downloads to playlist
+    }
+
+    /** Zet een aflevering achteraan in een lijst. Geeft 0 als hij er al in stond. */
+    @Synchronized
+    fun insertItem(item: Episode, collection: Collection): Int =
+        db.execute(
+            "INSERT OR IGNORE INTO collection_items(collection,audio,payload) VALUES(?,?,?)",
+            listOf(collection.key, item.id, item.toJson()),
+        )
+
+    /** Haalt een aflevering uit een lijst. Geeft 0 als hij er niet in stond. */
+    @Synchronized
+    fun removeItem(id: String, collection: Collection): Int =
+        db.execute("DELETE FROM collection_items WHERE collection=? AND audio=?", listOf(collection.key, id))
+
     /** De opgeslagen luisterpositie in seconden, of 0. */
     @Synchronized
     fun position(url: String): Double =

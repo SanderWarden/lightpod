@@ -10,13 +10,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Een nepspeler: onthoudt wat Playback vraagt, zonder geluid. */
-private class FakePlayer : AudioPlayer {
+internal class FakePlayer : AudioPlayer {
     override var loaded = false
     override var playing = false
     override var position = 0L
     override var listener: AudioPlayer.Listener? = null
     var playWhenReady = false
     val loads = mutableListOf<Pair<String, Long>>()
+    var advancingChanges = 0
 
     override fun load(episode: Episode, startMs: Long) {
         loaded = true
@@ -43,6 +44,10 @@ private class FakePlayer : AudioPlayer {
         playWhenReady = false
     }
 
+    override fun advancingChanged() {
+        advancingChanges += 1
+    }
+
     /** Het geluid begint echt. */
     fun sound() {
         playing = true
@@ -50,7 +55,7 @@ private class FakePlayer : AudioPlayer {
     }
 }
 
-private class MemorySettings : PlaybackSettings {
+internal class MemorySettings : PlaybackSettings {
     override var episode: String? = null
 }
 
@@ -229,7 +234,7 @@ class PlaybackTest {
     fun anUnreadablePositionStartsAtTheBeginningWithAMessage() = runBlocking {
         val playback = playback(archive = EpisodeArchive(BrokenHistory(JdbcSql())))
         playback.choose(first)
-        assertEquals("Couldn’t restore your listening position.", playback.message)
+        assertEquals(Message.PositionNotRestored, playback.message)
         assertEquals(listOf(first.url to 0L), player.loads)
         playback.pause()
     }
@@ -294,7 +299,7 @@ class PlaybackTest {
         player.listener?.onFailed()
         assertFalse(playback.active)
         assertFalse(player.loaded)
-        assertEquals("Couldn’t play this episode. Check your connection and try again.", playback.message)
+        assertEquals(Message.PlayFailed, playback.message)
         // Opnieuw proberen haalt de melding weg.
         playback.play()
         assertNull(playback.message)

@@ -25,6 +25,19 @@
     <string name="plays_episode">Plays this episode.</string>
     <string name="pauses_episode">Pauses this episode.</string>
 
+    <!-- Playlist -->
+    <string name="playlist_empty">Use the plus button next to an episode to add it to your playlist.</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+
+    <!-- Meldingen van Library en Playback (Message.kt), met dezelfde zinnen als op iOS -->
+    <string name="library_unavailable">Couldn’t open your episode library. %1$s</string>
+    <string name="refresh_failed">Couldn’t refresh episodes for %1$s.</string>
+    <string name="playlist_not_saved">Couldn’t save your playlist.</string>
+    <string name="history_not_saved">Couldn’t save your listening history.</string>
+    <string name="position_not_restored">Couldn’t restore your listening position.</string>
+    <string name="play_failed">Couldn’t play this episode. Check your connection and try again.</string>
+
     <!-- Podcasts -->
     <string name="search_placeholder">Podcast name or RSS link</string>
     <string name="clear_search">Clear search</string>

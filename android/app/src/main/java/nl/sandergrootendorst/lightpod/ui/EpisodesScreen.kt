@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.Library
+import nl.sandergrootendorst.lightpod.Message
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.description
@@ -64,7 +65,7 @@ private class RecentRows {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            library.message = error.description
+            library.message = Message.Error(error.description)
         }
     }
 }
@@ -114,9 +115,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                     onClick = { library.toggleRefresh() },
                     enabled = library.refreshing || library.follows.isNotEmpty(),
                     colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = Secondary.copy(alpha = 0.12f),
+                        containerColor = secondary(0.12f),
                         contentColor = MaterialTheme.colorScheme.onBackground,
-                        disabledContainerColor = Secondary.copy(alpha = 0.06f),
+                        disabledContainerColor = secondary(0.06f),
                     ),
                     modifier = Modifier.size(48.dp),
                 ) {
@@ -138,7 +139,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                     FilledTonalButton(
                         onClick = onAddPodcasts,
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Secondary.copy(alpha = 0.15f),
+                            containerColor = secondary(0.15f),
                             contentColor = Mint,
                         ),
                     ) {
@@ -151,7 +152,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
         } else {
             items(recent.rows) { episode ->
                 Column(Modifier.content()) {
-                    EpisodeRow(episode, playback, select = playback::select)
+                    EpisodeRow(episode, playback, library, select = playback::select)
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }
             }
@@ -170,10 +171,10 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             }
         }
         library.message?.let { message ->
-            item { Text(message, color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
+            item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
         }
         playback.message?.let { message ->
-            item { Text(message, color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
+            item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
         }
     }
 }

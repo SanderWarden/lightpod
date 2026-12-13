@@ -94,7 +94,7 @@ class LibraryRefreshTest {
         val bad = feed("bad", 2)
         val library = library(listOf(good, bad))
         library.refresh { url, _ -> if (url == bad) throw java.io.IOException("offline") else content(url) }
-        assertEquals("Couldn’t refresh episodes for $bad.", library.message)
+        assertEquals(Message.RefreshFailed(bad), library.message)
         assertEquals(1, library.archive.recent(now, 51).size)
     }
 
