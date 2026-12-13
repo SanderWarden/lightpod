@@ -14,6 +14,8 @@ internal class FakePlayer : AudioPlayer {
     override var loaded = false
     override var playing = false
     override var position = 0L
+    override var duration: Long? = null
+    var checkpoint: Long? = null
     override var listener: AudioPlayer.Listener? = null
     var playWhenReady = false
     val loads = mutableListOf<Pair<String, Long>>()
@@ -39,9 +41,14 @@ internal class FakePlayer : AudioPlayer {
     }
 
     override fun unload() {
+        checkpoint = null
         loaded = false
         playing = false
         playWhenReady = false
+    }
+
+    override fun checkpointAt(ms: Long?) {
+        checkpoint = ms
     }
 
     override fun advancingChanged() {

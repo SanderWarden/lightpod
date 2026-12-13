@@ -27,14 +27,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Zoals scenePhase .active op iOS: de lijsten gelden vanaf nu.
+        // Zoals scenePhase .active op iOS: de lijsten gelden vanaf nu, en de schuifbalk loopt mee.
+        app.playback.setVisible(true)
         app.library.listDate = System.currentTimeMillis()
     }
 
     override fun onPause() {
         super.onPause()
-        // Zoals scenePhase niet-.active op iOS: de luisterpositie bewaren.
-        app.playback.save()
+        // Zoals scenePhase niet-.active op iOS: de luisterpositie bewaren en de schuifbalk stilzetten.
+        app.playback.setVisible(false)
     }
 }
 

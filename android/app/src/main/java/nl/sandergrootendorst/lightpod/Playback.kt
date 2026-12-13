@@ -2,6 +2,7 @@ package nl.sandergrootendorst.lightpod
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 
 // Tegenhanger van Playback.swift: wat er speelt, en de keuzes daaromheen.
 // De speler zelf (Media3) zit achter AudioPlayer, zodat deze keuzes zonder telefoon te testen zijn.
@@ -28,6 +30,9 @@ interface AudioPlayer {
     /** De positie in milliseconden; alleen zinvol als er iets geladen is. */
     val position: Long
 
+    /** De lengte van de geladen aflevering in milliseconden, of null als die (nog) niet bekend is. */
+    val duration: Long?
+
     var listener: Listener?
 
     /** Laadt de aflevering en zet hem op de gegeven plek, zonder te spelen. */
@@ -39,6 +44,12 @@ interface AudioPlayer {
 
     /** Playback.advancing is veranderd: de melding moet opnieuw kijken of hij moet blijven staan. */
     fun advancingChanged() {}
+
+    /**
+     * Meldt onCheckpoint zodra het afspelen deze positie passeert, of niets bij null. Kost niets
+     * zolang het niet zover is, zoals addBoundaryTimeObserver op iOS. Een nieuwe aanroep vervangt de vorige.
+     */
+    fun checkpointAt(ms: Long?) {}
 
     /** Wat de speler zelf meldt. */
     interface Listener {
@@ -56,6 +67,12 @@ interface AudioPlayer {
 
         /** Een telefoontje of kort ander geluid onderbreekt; de speler gaat daarna zelf verder. */
         fun onInterrupted()
+
+        /** De lengte van de aflevering is bekend geworden of veranderd. */
+        fun onDurationChanged() {}
+
+        /** Het afspelen passeerde de positie van checkpointAt. */
+        fun onCheckpoint() {}
     }
 }
 
@@ -81,6 +98,21 @@ class Playback(
         private set
     var message by mutableStateOf<Message?>(null)
 
+    /** Hele minuten die nog over zijn ("N min remaining"), of null als de lengte niet bekend is. */
+    var remainingMinutes by mutableStateOf<Int?>(null)
+        private set
+
+    /** De lengte van de aflevering in milliseconden, voor de schuifbalk. */
+    var durationMs by mutableStateOf<Long?>(null)
+        private set
+
+    /** Hoe ver je bent, in hele seconden (als milliseconden), voor de schuifbalk. */
+    var elapsedMs by mutableLongStateOf(0L)
+        private set
+
+    /** Schuiven kan zodra de aflevering geladen is en zijn lengte bekend is. */
+    val canScrub: Boolean get() = player.loaded && durationMs != null
+
     /** Gaat omhoog als er iets in de luistergeschiedenis verandert, zodat de lijsten opnieuw laden. */
     var historyVersion by mutableIntStateOf(0)
         private set
@@ -92,6 +124,10 @@ class Playback(
     private var savedOffset = 0L
     private var selection = 0
     private var offset = 0L
+
+    /** De app is in beeld (scenePhase .active op iOS): alleen dan loopt de schuifbalk mee. */
+    private var visible = false
+    private var ticker: Job? = null
 
     /** Gezet als je vanuit de playlist speelt: dan start na afloop de volgende (playlistLibrary op iOS). */
     private var playlistLibrary: Library? = null
@@ -174,6 +210,14 @@ class Playback(
 
     override fun onInterrupted() = save()
 
+    override fun onDurationChanged() = updateRemaining()
+
+    override fun onCheckpoint() {
+        if (!active || !player.loaded || visible) return
+        save()
+        configureTimeObserver()
+    }
+
     private fun markListened(episode: Episode) {
         if (lastMarked == episode.id) return
         lastMarked = episode.id
@@ -231,7 +275,12 @@ class Playback(
         }
     }
 
-    private fun unload() = player.unload()
+    private fun unload() {
+        player.checkpointAt(null)
+        remainingMinutes = null
+        durationMs = null
+        player.unload()
+    }
 
     fun toggle() = if (active) pause() else play()
 
@@ -239,6 +288,7 @@ class Playback(
         val episode = episode ?: return
         if (active) return
         active = true
+        configureTimeObserver()
         startup = scope.launch {
             delay(startingDelayMs)
             if (active && !player.playing) showsStarting = true
@@ -249,7 +299,11 @@ class Playback(
 
     private fun startPlayer(episode: Episode) {
         if (!offsetReady) return
-        if (!player.loaded) player.load(episode, offset)
+        if (!player.loaded) {
+            player.load(episode, offset)
+            configureTimeObserver()
+            updateRemaining()
+        }
         player.play()
     }
 
@@ -270,6 +324,8 @@ class Playback(
         finishStartup()
         active = false
         player.pause()
+        configureTimeObserver()
+        updateRemaining()
         save()
         if (cancellingStart) unload()
     }
@@ -307,16 +363,81 @@ class Playback(
         }
     }
 
+    /** De app komt in beeld of verdwijnt eruit. Verdwijnt hij, dan wordt de positie bewaard. */
+    fun setVisible(value: Boolean) {
+        if (value == visible) return
+        visible = value
+        if (value) updateRemaining() else save()
+        configureTimeObserver()
+    }
+
+    /**
+     * In beeld: elke seconde de schuifbalk en de resttijd bijwerken, en na 5 minuten luisteren de
+     * positie bewaren. Uit beeld: niets bijwerken, alleen na 5 minuten luisteren de positie bewaren
+     * (via checkpointAt, dat niets kost zolang de aflevering stilstaat).
+     */
+    private fun configureTimeObserver() {
+        ticker?.cancel()
+        ticker = null
+        player.checkpointAt(null)
+        if (!active || !player.loaded) return
+        if (visible) {
+            ticker = scope.launch {
+                while (true) {
+                    delay(1_000)
+                    if (!active || !player.loaded || !visible) return@launch
+                    val position = player.position
+                    updateRemaining(position)
+                    if (position - offset >= CHECKPOINT_INTERVAL) save()
+                }
+            }
+        } else {
+            player.checkpointAt(offset + CHECKPOINT_INTERVAL)
+        }
+    }
+
+    private fun updateRemaining(position: Long? = null) {
+        val duration = (if (player.loaded) player.duration else null)?.takeIf { it > 0 }
+        if (duration == null) {
+            remainingMinutes = null
+            durationMs = null
+            return
+        }
+        if (durationMs != duration) durationMs = duration
+        val ms = position ?: if (player.loaded) player.position else offset
+        elapsedMs = maxOf(0, ms / 1000 * 1000)
+        remainingMinutes = ceil(maxOf(0, duration - ms) / 60_000.0).toInt()
+    }
+
+    /** De schuifbalk is losgelaten: naar die plek, binnen de aflevering. */
+    fun scrub(ms: Long) {
+        val duration = durationMs ?: return
+        if (!player.loaded) return
+        seek(ms.coerceIn(0, duration))
+    }
+
+    /** 15 seconden vooruit, maar niet voorbij het einde. */
+    fun forward() {
+        val current = if (player.loaded) player.position else offset
+        val duration = (if (player.loaded) player.duration else null)?.takeIf { it > 0 }
+        seek(minOf(current + 15_000, duration ?: (current + 15_000)))
+    }
+
     fun rewind() = seek(maxOf(0, (if (player.loaded) player.position else offset) - 15_000))
 
     private fun seek(ms: Long) {
         offset = ms
+        updateRemaining(ms)
         storeOffset()
+        if (!visible) configureTimeObserver()
         player.seekTo(ms)
     }
 
     private companion object {
         /** Geen geldige positie: de volgende keer wordt hoe dan ook opgeslagen (-.infinity op iOS). */
         const val UNSAVED = Long.MIN_VALUE
+
+        /** Na zoveel luisteren wordt de positie tussentijds bewaard (checkpointInterval op iOS: 300 seconden). */
+        const val CHECKPOINT_INTERVAL = 300_000L
     }
 }

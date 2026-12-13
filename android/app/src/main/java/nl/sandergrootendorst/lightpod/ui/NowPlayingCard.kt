@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,8 +30,8 @@ import androidx.compose.ui.unit.sp
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 
-// Tegenhanger van de nu-spelend-kaart bovenaan Episodes in ContentView.swift. Bewust zonder
-// lopende tijdbalk: zo hoeft het scherm niet steeds opnieuw getekend te worden.
+// Tegenhanger van de nu-spelend-kaart bovenaan Episodes in ContentView.swift, met de schuifbalk
+// (PlaybackBar.kt). Die loopt alleen mee zolang de app in beeld is, zoals op iOS.
 
 @Composable
 fun NowPlayingCard(playback: Playback, modifier: Modifier = Modifier) {
@@ -45,12 +46,10 @@ fun NowPlayingCard(playback: Playback, modifier: Modifier = Modifier) {
         val episode = playback.episode
         if (episode == null) {
             Text(stringResource(R.string.choose_episode), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-        } else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        } else Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
             Text(episode.show, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f))
             Text(episode.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-            if (playback.showsStarting) {
-                Text(stringResource(R.string.starting), style = MaterialTheme.typography.bodySmall, color = Color.White)
-            }
+            PlaybackStatus(playback)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 RoundButton(
                     label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
@@ -66,7 +65,9 @@ fun NowPlayingCard(playback: Playback, modifier: Modifier = Modifier) {
                 ) {
                     BackFifteen()
                 }
+                ForwardButton(playback)
             }
+            key(episode.id) { PlaybackBar(playback) }
         }
     }
 }
@@ -87,7 +88,7 @@ private fun PodcastThumbnail() {
 
 /** Een ronde knop van 44 punten, met een aanraakvlak van minstens 48 dp. */
 @Composable
-private fun RoundButton(label: String, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+fun RoundButton(label: String, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier
             .minimumInteractiveComponentSize()
@@ -102,7 +103,7 @@ private fun RoundButton(label: String, background: Color, onClick: () -> Unit, c
 
 /** gobackward.15: een pijl terug met het getal 15 erin. */
 @Composable
-private fun BackFifteen() {
+fun BackFifteen() {
     Box(contentAlignment = Alignment.Center) {
         Icon(LightpodIcons.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
         Text(

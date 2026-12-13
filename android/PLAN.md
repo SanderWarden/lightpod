@@ -1,6 +1,6 @@
 # Lightpod voor Android: plan
 
-Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`. De Android-app komt in deze map, `android/`.
+Stand: 13 december 2026. Bron: de iOS-app in deze repository (`MyApp/`, Swift/SwiftUI), stand commit `171af35`, bijgewerkt met `01ac5ca` (minispeler, schuifbalk en tussentijds opslaan). De Android-app komt in deze map, `android/`.
 
 ## In het kort
 
@@ -15,8 +15,8 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 
 ### Episodes
 
-- Een kaart met wat er nu speelt: hoesje (52×52), naam van de podcast, titel van de aflevering, een knop voor afspelen/pauze en een knop voor 15 seconden terug. Is er nog niets gekozen, dan staat er "Choose an episode in Podcasts".
-  - Speelt de aflevering na een halve seconde nog niet, dan staat er "Starting…" onder de titel.
+- Een kaart met wat er nu speelt: hoesje (52×52), naam van de podcast, titel van de aflevering, een knop voor afspelen/pauze en knoppen voor 15 seconden terug en vooruit, met daaronder de schuifbalk. Is er nog niets gekozen, dan staat er "Choose an episode in Podcasts".
+  - Speelt de aflevering na een halve seconde nog niet, dan staat er "Starting…" onder de titel. Anders staat daar, zodra de lengte bekend is, hoeveel minuten er nog over zijn ("12 min remaining").
 - Volg je nog geen podcasts, dan staat er in plaats van de lijst "You’re not following any podcasts yet." met de knop "Add podcasts", die naar het tabblad Podcasts gaat.
 - **Recent Episodes**: afleveringen van gevolgde podcasts, nieuwste eerst, 50 tegelijk met de knop "Show More Episodes".
   - Een aflevering blijft één maand na publicatie zichtbaar. Ontbreekt de datum, dan telt de eerste keer dat de app hem zag.
@@ -57,9 +57,11 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 - Pauzeer je terwijl een aflevering nog aan het starten is, dan stopt het laden helemaal.
 - Lukt het niet om de opgeslagen positie te lezen, dan meldt de app "Couldn’t restore your listening position." en begint hij vooraan.
 - Een gedownloade aflevering speelt van het toestel; de rest wordt gestreamd.
-- Op het vergrendelscherm en met de koptelefoonknoppen werken afspelen, pauze, afspelen/pauze en 15 seconden terug. Meer niet: geen vooruitspoelen en geen snelheid.
+- Op het vergrendelscherm en met de koptelefoonknoppen werken afspelen, pauze, afspelen/pauze en 15 seconden terug of vooruit. Meer niet: geen schuiven en geen snelheid.
 - Een telefoongesprek of ander geluid pauzeert de aflevering. Daarna speelt hij verder als het systeem dat aangeeft. Haal je de koptelefoon eruit, dan pauzeert hij.
-- De app zelf heeft **geen lopende tijdbalk**: zo hoeft het scherm niet steeds opnieuw getekend te worden.
+- **Minispeler** (sinds iOS-commit `01ac5ca`): zodra er een aflevering gekozen is, staat onderaan elk tabblad een balk met de podcast, de titel, de resttijd, 15 seconden vooruit, afspelen/pauze en een **schuifbalk** met de verstreken tijd en de lengte. Laat je de schuifbalk los, dan springt de aflevering naar die plek.
+- De schuifbalk en de resttijd lopen alleen mee (één keer per seconde) als de app in beeld is. Op de achtergrond wordt niets bijgewerkt.
+- Na elke 5 minuten luisteren wordt de positie tussentijds opgeslagen. Op de achtergrond gebeurt dat met een markering op die plek in de aflevering, zonder steeds te controleren.
 - Na een herstart weet de app nog welke aflevering je het laatst koos.
 
 ### Onder de motorkap
@@ -89,7 +91,7 @@ Sanders regel is: "alleen functies die batterij besparen". Daarom zitten deze di
 
 - automatisch verversen of downloaden;
 - meldingen bij nieuwe afleveringen;
-- afspeelsnelheid, vooruitspoelen en hoofdstukken;
+- afspeelsnelheid en hoofdstukken (15 seconden vooruit kan sinds `01ac5ca` wel);
 - synchronisatie en een account.
 
 Voor Android geldt hetzelfde.
@@ -146,7 +148,7 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
 
 1. **Een melding tijdens het afspelen.**
    - Android staat achtergrondaudio alleen toe met een zichtbare mediamelding (een foreground service van het type `mediaPlayback`).
-   - In die melding komen alleen afspelen/pauze en 15 seconden terug.
+   - In die melding komen alleen afspelen/pauze en 15 seconden terug en vooruit.
    - Mediameldingen hebben op Android 13+ geen toestemmingsvraag nodig.
    - Bij pauze mag je de melding wegvegen, en dan stopt de dienst.
 2. **De telefoon wakker houden met het scherm uit.**
@@ -311,7 +313,11 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `171af35`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `01ac5ca`.
+- `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
+  - de schuifbalk en de minispeler staan in `ui/PlaybackBar.kt`;
+  - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
+  - het opslaan na 5 minuten op de achtergrond gebruikt een `PlayerMessage` van ExoPlayer op die plek, de tegenhanger van `addBoundaryTimeObserver`.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

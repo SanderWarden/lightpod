@@ -22,6 +22,9 @@
     <string name="pause">Pause</string>
     <string name="resume_playback">Resume playback</string>
     <string name="back_15_seconds">Back 15 seconds</string>
+    <string name="forward_15_seconds">Forward 15 seconds</string>
+    <string name="minutes_remaining">%1$d min remaining</string>
+    <string name="playback_position">Playback position</string>
     <string name="plays_episode">Plays this episode.</string>
     <string name="pauses_episode">Pauses this episode.</string>
 
