@@ -17,7 +17,7 @@ import kotlin.math.ceil
 
 // Tegenhanger van Playback.swift: wat er speelt, en de keuzes daaromheen.
 // De speler zelf (Media3) zit achter AudioPlayer, zodat deze keuzes zonder telefoon te testen zijn.
-// Nog niet in deze stap: gedownloade afleveringen (fase 4).
+// Een gedownloade aflevering speelt van het toestel, de rest wordt gestreamd.
 
 /** Wat Playback van de speler nodig heeft. Op de telefoon Media3 (PlaybackService.kt), in de tests een nepspeler. */
 interface AudioPlayer {
@@ -35,8 +35,11 @@ interface AudioPlayer {
 
     var listener: Listener?
 
-    /** Laadt de aflevering en zet hem op de gegeven plek, zonder te spelen. */
-    fun load(episode: Episode, startMs: Long)
+    /**
+     * Laadt de aflevering en zet hem op de gegeven plek, zonder te spelen. [uri] is de audiolink, of
+     * bij een download het bestand op het toestel (file:…).
+     */
+    fun load(episode: Episode, uri: String, startMs: Long)
     fun play()
     fun pause()
     fun seekTo(ms: Long)
@@ -108,6 +111,7 @@ class Playback(
     private val startingDelayMs: Long = 500,
     private val trace: StartupTrace? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val downloads: Downloads? = null,
 ) : AudioPlayer.Listener {
 
     var sleepTimer by mutableStateOf<SleepTimer?>(null)
@@ -371,7 +375,9 @@ class Playback(
     private fun startPlayer(episode: Episode) {
         if (!offsetReady) return
         if (!player.loaded) {
-            player.load(episode, offset)
+            // Zoals iOS: staat de download er, dan van het toestel, anders streamen.
+            val local = downloads?.location(episode.url)?.takeIf { it.exists() }
+            player.load(episode, local?.toURI()?.toString() ?: episode.url, offset)
             configureTimeObserver()
             updateRemaining()
         }

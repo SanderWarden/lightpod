@@ -19,12 +19,14 @@ internal class FakePlayer : AudioPlayer {
     override var listener: AudioPlayer.Listener? = null
     var playWhenReady = false
     val loads = mutableListOf<Pair<String, Long>>()
+    val uris = mutableListOf<String>()
     var advancingChanges = 0
 
-    override fun load(episode: Episode, startMs: Long) {
+    override fun load(episode: Episode, uri: String, startMs: Long) {
         loaded = true
         position = startMs
         loads += episode.url to startMs
+        uris += uri
     }
 
     override fun play() {

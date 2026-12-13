@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -84,6 +86,9 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
         private set
     var moreEpisodes by mutableStateOf(false)
         private set
+
+    /** De schakelaar "All Episodes / Downloaded (n)" staat op Downloaded. */
+    var downloadsOnly by mutableStateOf(false)
     private var validators = FeedValidators()
     private var request: Job? = null
 
@@ -122,6 +127,7 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
     fun open(url: String, title: String) {
         moreEpisodes = false
         validators = FeedValidators()
+        downloadsOnly = false
         if (feedURL != url) episodes = emptyList()
         feedURL = url
         feedTitle = title
@@ -133,6 +139,7 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
             val found = Catalog.episodes(url) ?: throw IllegalStateException("No feed")
             validators = found.validators
             episodes = found.episodes
+            library.prepareCover(found.cover)
             if (episodes.isEmpty()) message = R.string.feed_has_no_audio
         }
     }
@@ -214,13 +221,19 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
         state.message?.let { item { Text(stringResource(it), color = Secondary, modifier = Modifier.content().padding(16.dp)) } }
 
         if (feedTitle != null) {
+            val showName = state.episodes.firstOrNull()?.show ?: feedTitle
+            val downloads = library.downloads(feedURL, showName, state.episodes)
+            if (downloads.isNotEmpty()) {
+                item { EpisodeFilter(state.downloadsOnly, downloads.size) { state.downloadsOnly = it } }
+            }
             if (state.episodes.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.episodes_header)) }
             }
-            items(state.episodes) { episode ->
+            val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
+            items(if (onlyDownloads) downloads else state.episodes) { episode ->
                 Box(Modifier.content()) { EpisodeRow(episode, playback, library, select, podcastDetail = true) }
             }
-            if (state.moreEpisodes && feedURL != null) {
+            if (state.moreEpisodes && !state.downloadsOnly && feedURL != null) {
                 item {
                     Row(Modifier.content()) {
                         TextButton(
@@ -249,6 +262,42 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
                         show.feedUrl?.let { state.open(it, show.collectionName) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * De schakelaar "All Episodes / Downloaded (n)" (een Picker met .segmented op iOS). Zelf getekend,
+ * zodat hij er hetzelfde uitziet met elke versie van Material.
+ */
+@Composable
+private fun EpisodeFilter(downloadsOnly: Boolean, count: Int, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .content()
+            .heightIn(min = 48.dp)
+            .background(secondary(0.24f), RoundedCornerShape(9.dp))
+            .padding(2.dp)
+            .selectableGroup(),
+    ) {
+        for ((value, text) in listOf(false to stringResource(R.string.all_episodes), true to stringResource(R.string.downloaded_count, count))) {
+            val selected = value == downloadsOnly
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (selected) Color.White.copy(alpha = 0.24f) else Color.Transparent)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onChange(value) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else null,
+                    color = Color.White,
+                )
             }
         }
     }

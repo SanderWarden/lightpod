@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import kotlinx.coroutines.MainScope
 import nl.sandergrootendorst.lightpod.ui.LightpodApp
+import java.io.File
 
 // Tegenhanger van MyApp.swift.
 class MainActivity : ComponentActivity() {
@@ -53,9 +54,12 @@ fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java
         val archive = EpisodeArchive(AndroidDatabase(app))
         val scope = MainScope()
         val player = MediaPlayer(app)
-        val playback = Playback(archive, player, PreferenceSettings(app), scope, trace = SystemTrace())
+        // Downloads in de opslag van de app (map Podcasts), niet in de back-up (res/xml/backup_rules.xml).
+        val downloads = Downloads(File(app.filesDir, "Podcasts"), File(app.cacheDir, "Transfers"))
+        val covers = Covers(app.cacheDir, ::shrinkCover)
+        val playback = Playback(archive, player, PreferenceSettings(app), scope, trace = SystemTrace(), downloads = downloads)
         player.playback = playback
-        Shared(Library(archive, scope), playback, player).also { shared = it }
+        Shared(Library(archive, scope, downloads, covers), playback, player).also { shared = it }
     }
 }
 

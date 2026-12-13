@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,7 +41,7 @@ import java.util.Locale
 
 // Tegenhanger van EpisodeRow in ContentView.swift: tikken speelt, tikken op wat nu speelt pauzeert.
 // Links het rondje met afspelen/pauze.
-// Rechts de knop + / ✓ / – voor de playlist. De knoppen voor downloaden en verwijderen komen in fase 4.
+// Rechts de knop + / ✓ / – voor de playlist, de downloadknop en de prullenbak.
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
@@ -160,15 +161,9 @@ private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, o
 private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean) {
     val added = episode.id in library.playlistIDs
     val label = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
+    val saved = episode.id in library.savedIDs
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(
-            Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button) { library.startTogglePlaylist(episode) }
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) {
+        ActionButton(label, onClick = { library.startTogglePlaylist(episode) }) {
             Icon(
                 when {
                     !added -> LightpodIcons.AddCircle
@@ -179,5 +174,33 @@ private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean) {
                 tint = if (added) Teal else Secondary,
             )
         }
+        if (saved) {
+            // Gedownload: een mint pijltje, geen knop (zoals op iOS).
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(LightpodIcons.Downloaded, contentDescription = stringResource(R.string.downloaded), tint = Mint)
+            }
+        } else {
+            val busy = episode.id in library.busy
+            ActionButton(stringResource(R.string.download_episode), enabled = !busy, onClick = { library.startDownload(episode) }) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Secondary)
+                else Icon(LightpodIcons.Download, contentDescription = null, tint = Mint)
+            }
+        }
+        ActionButton(stringResource(R.string.remove_download), enabled = saved, onClick = { library.startRemove(episode) }) {
+            Icon(LightpodIcons.Trash, contentDescription = null, tint = if (saved) Mint else secondary(0.5f))
+        }
     }
+}
+
+/** Een ronde knop van 48 dp met een TalkBack-label, zoals de knoppen naast de titel op iOS. */
+@Composable
+private fun ActionButton(label: String, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }

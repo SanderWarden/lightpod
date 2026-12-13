@@ -14,6 +14,12 @@ sealed interface Message {
     /** Een foutmelding van het systeem zelf (error.localizedDescription op iOS). */
     data class Error(val detail: String) : Message
 
+    /** "Couldn’t download “…”. Try again." */
+    data class DownloadFailed(val title: String) : Message
+
+    /** "Couldn’t remove the download." */
+    data object DownloadNotRemoved : Message
+
     /** "Couldn’t save your playlist." */
     data object PlaylistNotSaved : Message
 

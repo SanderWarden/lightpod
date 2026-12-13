@@ -1,0 +1,368 @@
+package nl.sandergrootendorst.lightpod
+
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Een database die de lijst downloads niet kan bijwerken zodra [failing] aan staat. */
+private class BrokenDownloads(private val base: JdbcSql) : Sql by base {
+    var failing = false
+
+    override fun execute(sql: String, args: List<String?>): Int {
+        if (failing && sql.contains("collection_items")) throw IllegalStateException("disk full")
+        return base.execute(sql, args)
+    }
+}
+
+/**
+ * Downloaden, verwijderen en hoesjes, met een kleine webserver op deze computer en verzonnen audio.
+ * Zoals Library.download, remove, availableDownloads, downloads(for:) en Catalog.thumbnail op iOS.
+ */
+class DownloadsTest {
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private val requests = AtomicInteger()
+    private val audio = ByteArray(300_000) { (it % 251).toByte() }
+    private val base: String
+    private val downloads = Fixtures.downloads()
+
+    init {
+        server.createContext("/") { exchange ->
+            requests.incrementAndGet()
+            val path = exchange.requestURI.path
+            when {
+                path.startsWith("/audio/") -> {
+                    exchange.sendResponseHeaders(200, audio.size.toLong())
+                    exchange.responseBody.use { it.write(audio) }
+                }
+                path.startsWith("/moved/") -> {
+                    exchange.responseHeaders.add("Location", path.replace("/moved/", "/audio/"))
+                    exchange.sendResponseHeaders(302, -1)
+                    exchange.close()
+                }
+                path.startsWith("/partial/") -> {
+                    exchange.sendResponseHeaders(206, audio.size.toLong())
+                    exchange.responseBody.use { it.write(audio) }
+                }
+                path == "/cover.png" -> {
+                    val image = ByteArray(1000) { 7 }
+                    exchange.sendResponseHeaders(200, image.size.toLong())
+                    exchange.responseBody.use { it.write(image) }
+                }
+                path == "/huge.png" -> {
+                    // Meer dan 2 MB, zonder lengte vooraf: het lezen moet halverwege stoppen.
+                    exchange.sendResponseHeaders(200, 0)
+                    exchange.responseBody.use { body -> repeat(3 * 1024) { body.write(ByteArray(1024)) } }
+                }
+                else -> {
+                    exchange.sendResponseHeaders(404, -1)
+                    exchange.close()
+                }
+            }
+        }
+        server.start()
+        base = "http://127.0.0.1:${server.address.port}"
+    }
+
+    @After
+    fun stop() = server.stop(0)
+
+    private fun episode(number: Int, path: String = "audio", feed: String? = Fixtures.FEED, show: String = "Test Cast") = Episode(
+        title = "Episode $number",
+        show = show,
+        url = "$base/$path/$number.mp3",
+        guid = "guid-$number",
+        feedURL = feed,
+        published = number * Fixtures.DAY,
+    )
+
+    private fun library(archive: EpisodeArchive = EpisodeArchive(JdbcSql()), covers: Covers? = null): Library {
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), downloads, covers, Dispatchers.Default)
+        runBlocking { library.loadIfNeeded() }
+        return library
+    }
+
+    private fun EpisodeArchive.downloadList() = restoreCollections().first.map { it.id }
+
+    private fun leftovers(): List<String> = downloads.directory.parentFile!!.walk()
+        .filter { it.isFile && it.parentFile != downloads.directory }.map { it.name }.toList()
+
+    // De bestandsnaam
+
+    @Test
+    fun fileNameIsTheSha256OfTheLinkWithItsExtension() {
+        assertEquals(
+            "111655729ca5489c401416388932d0ee2ca2dc42baa8e47593da2c1e7b362044.mp3",
+            Downloads.name("https://cdn.example.com/audio/1.mp3"),
+        )
+        assertTrue(Downloads.name("https://cdn.example.com/a/show.m4a?token=1#t").endsWith(".m4a"))
+        assertTrue("zonder extensie: mp3", Downloads.name("https://cdn.example.com/stream?id=4").endsWith(".mp3"))
+        assertEquals("m4a", Downloads.extension("https://cdn.example.com/a/show.m4a/"))
+        assertEquals("", Downloads.extension("https://cdn.example.com/a.b/show"))
+        assertEquals("", Downloads.extension("not a link"))
+        assertEquals(File(downloads.directory, Downloads.name("https://x.example/1.mp3")), downloads.location("https://x.example/1.mp3"))
+    }
+
+    // Downloaden
+
+    @Test
+    fun downloadStoresTheFileAndTheListNewestFirst() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val library = library(archive)
+        val first = episode(1)
+        val second = episode(2)
+        library.download(first, now = 1234)
+        library.download(second, now = 5678)
+
+        assertArrayEquals(audio, downloads.location(first.url).readBytes())
+        assertArrayEquals(audio, downloads.location(second.url).readBytes())
+        assertEquals(listOf(second.id, first.id), library.saved.map { it.id })
+        assertEquals(setOf(first.id, second.id), library.savedIDs)
+        assertEquals("eerste keer gezien wordt het moment van downloaden", 1234L, library.saved.last().firstSeen)
+        assertEquals(listOf(second.id, first.id), archive.downloadList())
+        assertTrue(library.busy.isEmpty())
+        assertNull(library.message)
+        assertEquals("geen halve bestanden achtergebleven", emptyList<String>(), leftovers())
+    }
+
+    @Test
+    fun aDownloadedEpisodeIsNotFetchedAgain() = runBlocking {
+        val library = library()
+        library.download(episode(1))
+        val before = requests.get()
+        library.download(episode(1))
+        assertEquals(before, requests.get())
+    }
+
+    @Test
+    fun downloadFollowsRedirects() = runBlocking {
+        val library = library()
+        val moved = episode(3, path = "moved")
+        library.download(moved)
+        assertArrayEquals(audio, downloads.location(moved.url).readBytes())
+        assertEquals(listOf(moved.id), library.saved.map { it.id })
+    }
+
+    @Test
+    fun onlyStatus200Counts() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val library = library(archive)
+        for (failed in listOf(episode(4, path = "missing"), episode(5, path = "partial"))) {
+            library.download(failed)
+            assertFalse(downloads.location(failed.url).exists())
+            assertEquals(Message.DownloadFailed(failed.title), library.message)
+        }
+        assertTrue(library.saved.isEmpty())
+        assertTrue(archive.downloadList().isEmpty())
+        assertTrue(library.busy.isEmpty())
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    @Test
+    fun aDatabaseErrorRemovesTheFileAgain() = runBlocking {
+        val sql = BrokenDownloads(JdbcSql())
+        val library = library(EpisodeArchive(sql))
+        sql.failing = true
+        val item = episode(1)
+        library.download(item)
+        assertFalse(downloads.location(item.url).exists())
+        assertTrue(library.saved.isEmpty())
+        assertEquals(Message.DownloadFailed(item.title), library.message)
+    }
+
+    // Verwijderen
+
+    @Test
+    fun removeDeletesTheFileAndTheEntry() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val library = library(archive)
+        val first = episode(1)
+        val second = episode(2)
+        library.download(first)
+        library.download(second)
+        library.remove(first)
+
+        assertFalse("het bestand is echt weg", downloads.location(first.url).exists())
+        assertTrue(downloads.location(second.url).exists())
+        assertEquals(listOf(second.id), library.saved.map { it.id })
+        assertEquals(setOf(second.id), library.savedIDs)
+        assertEquals(listOf(second.id), archive.downloadList())
+        assertEquals(emptyList<String>(), leftovers())
+        assertNull(library.message)
+    }
+
+    @Test
+    fun aDatabaseErrorWhileRemovingPutsTheFileBack() = runBlocking {
+        val sql = BrokenDownloads(JdbcSql())
+        val archive = EpisodeArchive(sql)
+        val library = library(archive)
+        val item = episode(1)
+        library.download(item)
+        sql.failing = true
+        library.remove(item)
+
+        assertArrayEquals(audio, downloads.location(item.url).readBytes())
+        assertEquals(listOf(item.id), library.saved.map { it.id })
+        assertEquals(Message.DownloadNotRemoved, library.message)
+        assertEquals(emptyList<String>(), leftovers())
+    }
+
+    // Na een herstart
+
+    @Test
+    fun missingFilesLeaveTheListAtStartup() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val first = episode(1)
+        val second = episode(2)
+        val third = episode(3)
+        library(archive).apply {
+            download(first)
+            download(second)
+            download(third)
+        }
+        downloads.location(second.url).delete()
+
+        val restarted = library(archive)
+        assertEquals(listOf(third.id, first.id), restarted.saved.map { it.id })
+        assertEquals(setOf(third.id, first.id), restarted.savedIDs)
+        assertEquals("ook uit de database", listOf(third.id, first.id), archive.downloadList())
+    }
+
+    @Test
+    fun noDownloadFolderMeansNoDownloads() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        archive.insertItem(episode(1), EpisodeArchive.Collection.Downloads)
+        val library = library(archive)
+        assertTrue(library.saved.isEmpty())
+        assertTrue(archive.downloadList().isEmpty())
+    }
+
+    // Per podcast: "Downloaded (n)"
+
+    @Test
+    fun downloadsForAPodcastNewestFirst() = runBlocking {
+        val other = "https://feeds.example.com/other.xml"
+        val library = library()
+        val first = episode(1)
+        val elsewhere = episode(2, feed = other)
+        val third = episode(3)
+        for (item in listOf(first, elsewhere, third)) library.download(item)
+
+        assertEquals(listOf(third.id, first.id), library.downloads(Fixtures.FEED, "Test Cast", emptyList()).map { it.id })
+        assertEquals(listOf(elsewhere.id), library.downloads(other, "Other", emptyList()).map { it.id })
+        assertTrue(library.downloads(null, "", emptyList()).isEmpty())
+
+        library.remove(third)
+        assertEquals(listOf(first.id), library.downloads(Fixtures.FEED, "Test Cast", emptyList()).map { it.id })
+
+        val restarted = library(EpisodeArchive(JdbcSql()).also { archive ->
+            library.saved.asReversed().forEach { archive.insertItem(it, EpisodeArchive.Collection.Downloads) }
+        })
+        assertEquals("na een herstart dezelfde volgorde", listOf(first.id), restarted.downloads(Fixtures.FEED, "Test Cast", emptyList()).map { it.id })
+    }
+
+    @Test
+    fun oldDownloadsWithoutFeedAreFoundByNameOrEpisode() = runBlocking {
+        val library = library()
+        val byName = episode(1, feed = null, show = "Test Cast")
+        val known = episode(2)
+        val byEpisode = episode(3, feed = null, show = "Renamed Cast")
+        val unrelated = episode(4, feed = null, show = "Other Cast")
+        for (item in listOf(byName, known, byEpisode, unrelated)) library.download(item)
+
+        val found = library.downloads(Fixtures.FEED, "Test Cast", listOf(episode(3)))
+        assertEquals(listOf(byEpisode.id, known.id, byName.id), found.map { it.id })
+    }
+
+    // Afspelen
+
+    @Test
+    fun aDownloadPlaysFromThePhone() = runBlocking {
+        val library = library()
+        val downloaded = episode(1)
+        val streamed = episode(2)
+        library.download(downloaded)
+        val player = FakePlayer()
+        val playback = Playback(EpisodeArchive(JdbcSql()), player, MemorySettings(), this, startingDelayMs = 50, downloads = downloads)
+        playback.select(downloaded)
+        while (player.uris.isEmpty()) delay(5)
+        playback.select(streamed)
+        while (player.uris.size < 2) delay(5)
+        playback.pause()
+
+        assertEquals(downloads.location(downloaded.url).toURI().toString(), player.uris[0])
+        assertTrue(player.uris[0].startsWith("file:"))
+        assertEquals(streamed.url, player.uris[1])
+    }
+
+    // Hoesjes
+
+    @Test
+    fun coverSizeKeepsTheShapeAndNeverGrows() {
+        assertEquals(160 to 160, Covers.size(3000, 3000))
+        assertEquals(160 to 90, Covers.size(1920, 1080))
+        assertEquals(53 to 160, Covers.size(600, 1800))
+        assertEquals(100 to 80, Covers.size(100, 80))
+        assertEquals(160 to 1, Covers.size(5000, 10))
+    }
+
+    @Test
+    fun coverSampleSizeKeepsAtLeast160Pixels() {
+        assertEquals(1, Covers.sampleSize(160, 160))
+        assertEquals(1, Covers.sampleSize(319, 200))
+        assertEquals(2, Covers.sampleSize(320, 200))
+        assertEquals(16, Covers.sampleSize(3000, 3000))
+        assertEquals(1, Covers.sampleSize(100, 100))
+    }
+
+    @Test
+    fun coversAreAtMostTwoMegabytes() {
+        val limit = Catalog.MAXIMUM_COVER_BYTES
+        assertEquals(2 * 1024 * 1024, limit)
+        assertEquals(limit, Catalog.limited(ByteArray(limit).inputStream(), limit).size)
+        val tooLarge = runCatching { Catalog.limited(ByteArray(limit + 1).inputStream(), limit) }
+        assertTrue(tooLarge.exceptionOrNull() is java.io.IOException)
+    }
+
+    @Test
+    fun coverIsShrunkStoredAndNotFetchedTwice() = runBlocking {
+        val cache = File(downloads.directory.parentFile, "Caches")
+        val shrunk = AtomicInteger()
+        val covers = Covers(cache) { data -> shrunk.incrementAndGet(); data.copyOf(10) }
+        val url = "$base/cover.png"
+
+        assertEquals(Catalog.coverName(url), covers.thumbnail(url))
+        assertEquals(10, File(cache, Catalog.coverName(url)).length())
+        val before = requests.get()
+        assertEquals(Catalog.coverName(url), covers.thumbnail(url))
+        assertEquals("niet opnieuw opgehaald", before, requests.get())
+        assertEquals(1, shrunk.get())
+
+        assertNull("te groot", covers.thumbnail("$base/huge.png"))
+        assertNull("bestaat niet", covers.thumbnail("$base/missing.png"))
+        assertNull("geen plaatje", Covers(cache) { null }.thumbnail("$base/cover.png?other"))
+        assertEquals(listOf(Catalog.coverName(url)), cache.list()!!.toList())
+    }
+
+    @Test
+    fun prepareCoverMarksTheCoverAvailable() = runBlocking {
+        val cache = File(downloads.directory.parentFile, "Caches")
+        val library = library(covers = Covers(cache) { it })
+        val url = "$base/cover.png"
+        library.prepareCover(url)
+        library.prepareCover(null)
+        repeat(200) { if (library.availableCovers.isEmpty()) delay(10) }
+        assertEquals(setOf(Catalog.coverName(url)), library.availableCovers)
+    }
+}

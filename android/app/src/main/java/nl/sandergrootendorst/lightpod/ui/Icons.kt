@@ -97,4 +97,22 @@ object LightpodIcons {
         "Replay",
         "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z",
     )
+
+    /** arrow.down.circle: aflevering downloaden. */
+    val Download = icon(
+        "Download",
+        "M12,4c4.41,0 8,3.59 8,8s-3.59,8 -8,8s-8,-3.59 -8,-8S7.59,4 12,4M12,2C6.48,2 2,6.48 2,12c0,5.52 4.48,10 10,10c5.52,0 10,-4.48 10,-10C22,6.48 17.52,2 12,2L12,2zM13,12l0,-4h-2l0,4H8l4,4l4,-4H13z",
+    )
+
+    /** arrow.down.circle.fill: gedownload. */
+    val Downloaded = icon(
+        "Downloaded",
+        "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM12,16l-4,-4h3V8h2v4h3L12,16z",
+    )
+
+    /** trash: download verwijderen. */
+    val Trash = icon(
+        "Trash",
+        "M16,9v10H8V9h8m-1.5,-6h-5l-1,1H5v2h14V4h-3.5l-1,-1zM18,7H6v12c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7z",
+    )
 }

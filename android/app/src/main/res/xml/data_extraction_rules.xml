@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Back-up vanaf Android 12: alleen de database (gevolgde podcasts, playlist, luisterposities) en de
+     instellingen (laatst gekozen aflevering). Downloads (map Podcasts) en de cache (hoesjes) niet,
+     net als op iOS. Met alleen <include> blijft al het andere vanzelf buiten de back-up. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>
