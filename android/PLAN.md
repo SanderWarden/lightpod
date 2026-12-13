@@ -298,6 +298,18 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - er niets op de achtergrond gebeurt als er niets speelt.
 - De buffer bijstellen, en eventueel de APK verkleinen met R8.
 - Een vergelijkingsronde met Sander: gedraagt de app zich zoals op iOS?
+- Uitgewerkt (december 2026):
+  - De meetinstructie staat in [BATTERIJ.md](BATTERIJ.md): stap voor stap met `adb` (`dumpsys batterystats`, `dumpsys power`, `dumpsys activity services`) en de Energy Profiler, met per situatie wat goed en fout is. Ralf meet op zijn telefoon.
+  - In de code nagelopen (zonder telefoon):
+    - de teller van één seconde loopt alleen als de app in beeld is én er iets speelt (`Playback.configureTimeObserver`); `onPause` van de activity zet hem stil. Op de achtergrond is er alleen de markering na 5 minuten luisteren, die ExoPlayer zelf afgaat (geen controle elke seconde). Unittests in `PlaybackProgressTest`;
+    - de slaaptimer wacht met `delay` op de hoofdthread. Dat maakt de telefoon niet wakker; liep hij af terwijl de telefoon sliep, dan pauzeert hij bij de volgende keer wakker worden (zoals iOS);
+    - `PausedLoadControl` laadt alleen bij als er gespeeld moet worden (`playWhenReady`), tot 40 seconden vooruit en weer vanaf 20 seconden;
+    - de wakelock (`WAKE_MODE_LOCAL` of `WAKE_MODE_NETWORK`) houdt Media3 alleen vast zolang er gespeeld wordt;
+    - na pauze gaat de dienst meteen van de voorgrond (`setForegroundServiceTimeoutMs(0)`); wegvegen stopt hem; hij start niet vanzelf opnieuw (`START_NOT_STICKY`);
+    - er zijn geen achtergrondtaken, wekkers of `WorkManager`: verversen, downloaden en hoesjes gebeuren alleen na een tik.
+  - De buffer is niet aangepast: dat gebeurt alleen op basis van Ralfs metingen.
+  - De release-build is verkleind met R8 (`isMinifyEnabled` en `isShrinkResources`). Media3, AndroidX en de coroutines leveren hun eigen regels mee; de app zelf gebruikt geen reflectie, dus `proguard-rules.pro` bevat alleen regels voor leesbare crashmeldingen. De workflow bouwt de release-build mee, zodat een fout met R8 meteen zichtbaar is.
+  - De vergelijkingslijst voor Sander staat in [VERGELIJKING.md](VERGELIJKING.md).
 
 ### Fase 6: publiceren in Google Play
 

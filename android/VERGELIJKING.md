@@ -1,0 +1,85 @@
+# iOS naast Android (fase 5)
+
+Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md, hoofdstuk 1, stand `86c484e`), rechts wat de Android-app doet. In de laatste kolom: **=** gelijk, **≈** gelijk met een klein verschil, **≠** bewust anders (met de reden). Loop de lijst samen langs op een iPhone en een Android-telefoon en zet een vinkje als het klopt.
+
+## Episodes
+
+| iOS | Android | | ✓ |
+|---|---|---|---|
+| Geen grote titel en geen kaart bovenaan; de minispeler laat zien wat speelt. | Hetzelfde. | = | |
+| Zonder gevolgde podcasts: "You’re not following any podcasts yet." en de knop "Add podcasts" naar Podcasts. | Hetzelfde. | = | |
+| Recent Episodes: nieuwste eerst, 50 per keer, "Show More Episodes". | Hetzelfde. | = | |
+| Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
+| Verversknop alleen op verzoek; tijdens verversen een stopknop. | Hetzelfde. | = | |
+| Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
+| Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
+
+## Podcasts
+
+| iOS | Android | | ✓ |
+|---|---|---|---|
+| Zoekveld voor naam of RSS-link; zoeken via Apple, land NL, hooguit 25. | Hetzelfde. | = | |
+| Lijst Following, met uitleg als die leeg is. | Hetzelfde. | = | |
+| Podcastpagina: terug, titel, Follow/Unfollow. | Hetzelfde. Daarnaast werkt de terugknop van Android. | ≈ | |
+| "All Episodes / Downloaded (n)" alleen als er downloads zijn. | Hetzelfde; de schakelaar is zelf getekend en lijkt op die van iOS. | ≈ | |
+| Afleveringen met datum, 50 per keer voor gevolgde podcasts. | Hetzelfde. | = | |
+
+## Playlist
+
+| iOS | Android | | ✓ |
+|---|---|---|---|
+| Volgorde van toevoegen. | Hetzelfde. | = | |
+| Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
+
+## Afleveringsregel
+
+| iOS | Android | | ✓ |
+|---|---|---|---|
+| Tikken speelt; tikken op wat speelt pauzeert. | Hetzelfde. | = | |
+| Rondje met afspelen/pauze links; wat speelt heeft een teal titel. | Hetzelfde. | = | |
+| + / ✓ / – voor de playlist. | Hetzelfde. | = | |
+| Downloadknop met wieltje, daarna een mint pijltje; prullenbak. | Hetzelfde. Het wieltje is het Android-wieltje. | ≈ | |
+| Bij grote letters schuiven de knoppen onder de titel. | Hetzelfde (dezelfde grens van 186 punten). | = | |
+| Knoppen 44 punten. | Knoppen minstens 48 dp (Androids richtlijn). | ≈ | |
+
+## Afspelen
+
+| iOS | Android | | ✓ |
+|---|---|---|---|
+| Positie per aflevering onthouden; bewaard bij pauze en naar de achtergrond. | Hetzelfde. | = | |
+| "Beluisterd" zodra hij begint te spelen. | Hetzelfde. | = | |
+| Pauze tijdens het starten stopt het laden. | Hetzelfde. | = | |
+| "Couldn’t restore your listening position." en vooraan beginnen. | Hetzelfde. | = | |
+| Gedownload speelt van het toestel, de rest streamt. | Hetzelfde. | = | |
+| Vergrendelscherm en koptelefoon: afspelen, pauze, 15 s terug en vooruit. | Hetzelfde, via de mediamelding. | = | |
+| Geen melding nodig. | Tijdens afspelen staat er een mediamelding; na pauze is hij weg te vegen, en dan stopt de dienst. | ≠ Android eist dat | |
+| Telefoongesprek pauzeert; daarna verder. | Hetzelfde. Tijdens het gesprek blijft de pauzeknop staan (op iOS wordt het een afspeelknop). | ≈ | |
+| Koptelefoon eruit = pauze. | Hetzelfde. | = | |
+| Minispeler: podcast, titel, status, slaaptimer, 15 s terug/vooruit, afspelen/pauze, schuifbalk. | Hetzelfde. (Ralf heeft een ander ontwerp voorgesteld, met een volledige speler: aparte PR, nog niet besloten.) | = | |
+| Slaaptimer 15/30/45/60 min of einde aflevering. | Hetzelfde. | = | |
+| Schuifbalk en resttijd lopen alleen mee als de app in beeld is. | Hetzelfde (`Playback.setVisible`). | = | |
+| Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |
+| "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
+| Na kiezen blijf je op het tabblad. | Hetzelfde. | = | |
+| Na herstart weet de app de laatst gekozen aflevering. | Hetzelfde. | = | |
+| Doorverwijzingen van http naar https bij audio worden gevolgd. | Hetzelfde (sinds fase 4 apart aangezet; Android doet het niet vanzelf). | = | |
+
+## Onder de motorkap
+
+| iOS | Android | | ✓ |
+|---|---|---|---|
+| RSS: hooguit 150, dubbele audiolinks weg, herkenning op link of guid, hoesje uit `itunes:image` of `image/url`. | Hetzelfde. | = | |
+| Verversen: 3 tegelijk, 1 per server, 304, groepjes van 5. | Hetzelfde. | = | |
+| Hoesjes: 2 MB, 160 px, PNG in de cache. | Hetzelfde. Op beide worden ze nergens getoond (zie PR van fase 4). | = | |
+| Downloads: SHA-256 van de link, niet in de back-up. | Hetzelfde. | = | |
+| Eén SQLite-database met dezelfde tabellen. | Hetzelfde; UPSERT omgeschreven voor Android 8. | ≈ | |
+| Back-up: database en instellingen wel, downloads niet. | Hetzelfde (`data_extraction_rules.xml`). | = | |
+| Altijd donker; mint en teal. | Hetzelfde (kleuren van iOS 26). | = | |
+| Inhoud hooguit 520 punten breed. | Hetzelfde. | = | |
+| Engels. | Hetzelfde. | = | |
+| Geen account, analytics of advertenties. | Hetzelfde. | = | |
+
+## Alleen op Android
+
+- De terugknop: podcastpagina → lijst, ander tabblad → Episodes, Episodes → app dicht.
+- Het icoon is een "adaptive icon" (PLAN.md, hoofdstuk 3 punt 8).

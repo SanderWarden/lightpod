@@ -2,7 +2,7 @@
 
 De Android-versie van Lightpod. Het doel is hetzelfde gedrag als de iOS-app in deze repository (`MyApp/`), met zo weinig mogelijk batterijgebruik.
 
-Status: fase 4, downloads en hoesjes. De app heeft het Lightpod-icoon. Je kunt podcasts zoeken (of een RSS-link plakken), volgen en hun recente afleveringen zien en verversen. Tik op een aflevering om hem af te spelen; de app onthoudt per aflevering waar je was. Afspelen werkt ook met het scherm uit, via de melding, het vergrendelscherm en de koptelefoonknoppen. Met de knop + zet je een aflevering in de playlist; speel je vanuit de playlist, dan start na afloop vanzelf de volgende. Onderaan staat een minispeler met een slaaptimer, 15 seconden terug en vooruit, en een schuifbalk, zoals in de iOS-app (tot en met commit `86c484e`). Lukt afspelen niet, dan kun je het met Retry opnieuw proberen. Met de downloadknop zet je een aflevering op de telefoon; die speelt dan ook zonder internet, en de prullenbak haalt hem weer weg. Alle downloads staan onder Episodes, en op een podcastpagina kies je "Downloaded (n)". Hoesjes worden net als op iOS klaargezet in de cache. Alle teksten staan in `strings.xml`, en de kleuren zijn die van de iOS-app. Het werkplan staat in [PLAN.md](PLAN.md).
+Status: fase 5, batterij meten en afwerken. Hoe je meet staat in [BATTERIJ.md](BATTERIJ.md), de vergelijking met iOS in [VERGELIJKING.md](VERGELIJKING.md). De app heeft het Lightpod-icoon. Je kunt podcasts zoeken (of een RSS-link plakken), volgen en hun recente afleveringen zien en verversen. Tik op een aflevering om hem af te spelen; de app onthoudt per aflevering waar je was. Afspelen werkt ook met het scherm uit, via de melding, het vergrendelscherm en de koptelefoonknoppen. Met de knop + zet je een aflevering in de playlist; speel je vanuit de playlist, dan start na afloop vanzelf de volgende. Onderaan staat een minispeler met een slaaptimer, 15 seconden terug en vooruit, en een schuifbalk, zoals in de iOS-app (tot en met commit `86c484e`). Lukt afspelen niet, dan kun je het met Retry opnieuw proberen. Met de downloadknop zet je een aflevering op de telefoon; die speelt dan ook zonder internet, en de prullenbak haalt hem weer weg. Alle downloads staan onder Episodes, en op een podcastpagina kies je "Downloaded (n)". Hoesjes worden net als op iOS klaargezet in de cache. Alle teksten staan in `strings.xml`, en de kleuren zijn die van de iOS-app. Het werkplan staat in [PLAN.md](PLAN.md).
 
 ## Test-APK
 
@@ -22,6 +22,8 @@ cd android
 ```
 
 De APK staat dan in `app/build/outputs/apk/debug/`.
+
+`./gradlew assembleRelease` maakt de verkleinde release-build (met R8). Die is nog niet ondertekend; zie fase 6.
 
 De unittests (met verzonnen feeds, afleveringen en een nepspeler) draai je met:
 
