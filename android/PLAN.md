@@ -178,7 +178,7 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
 
 ### Fase 0: basis en bouwstraat
 
-- Een Gradle-project in `android/` (Kotlin, Compose, Media3) met een versiecatalogus en een eigen `android/.gitignore`.
+- Een Gradle-project in `android/` (Kotlin en Compose) met een versiecatalogus en een eigen `android/.gitignore`. Media3 komt er pas in fase 2 bij, als het afspelen gebouwd wordt.
 - Een GitHub Actions-workflow (`.github/workflows/android.yml`) die alleen draait als er iets in `android/` verandert. Die bouwt een test-APK, te downloaden onder **Actions → laatste run → Artifacts**, zonder Android Studio. Voor deze openbare repository is dat gratis.
 - Een vaste testsleutel als GitHub-secret, nooit in de code. Zo installeer je een nieuwe test-APK over de oude heen zonder eerst te verwijderen, en blijven de gegevens bewaard. Alleen Sander kan secrets instellen, want hij is de eigenaar.
 - Bouwen op een eigen pc kan ook, met Android Studio of de Gradle-wrapper.

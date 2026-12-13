@@ -1,0 +1,45 @@
+# Bouwt de Android-app (map android/) en levert een test-APK als download.
+# Draait alleen als er iets in android/ of in dit bestand verandert; de iOS-app raakt dit niet.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Test-APK bouwen
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Test-APK bewaren
+        uses: actions/upload-artifact@v5
+        with:
+          name: lightpod-test-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
