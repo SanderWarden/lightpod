@@ -320,6 +320,13 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - het formulier "Data safety": geen account en geen analytics. Zoektermen gaan naar Apple, feeds en audio naar de makers van de podcasts.
 - We publiceren via Sanders Google Play-account. Is dat een persoonlijk account dat na 13 november 2023 is aangemaakt, dan eist Google eerst een gesloten test met minstens 12 testers, 14 dagen lang. Plan dat op tijd in. Voor een organisatie-account of een ouder persoonlijk account geldt die eis niet.
 - Het privacybeleid (`PRIVACY.md`) klopt grotendeels ook voor Android. Alleen de zin over back-ups moet erbij voor Android.
+- Voorbereid (december 2026), niets geüpload of gepubliceerd. Alles staat in [PUBLICEREN.md](PUBLICEREN.md):
+  - de workflow `.github/workflows/android-release.yml` (alleen met de hand te starten) bouwt een ondertekend release-bestand (AAB) met de uploadsleutel uit vier GitHub-secrets, en stopt met een duidelijke melding als die er niet zijn. `app/build.gradle.kts` leest de sleutel alleen uit de omgeving;
+  - hoe Sander de uploadsleutel maakt en de secrets aanmaakt (Play App Signing);
+  - de winkeltekst (uit `AppStore/en-US/description.txt`, ongewijzigd) en een korte beschrijving;
+  - de antwoorden voor "Data safety", de lijst met screenshots en het icoon van 512 px (`store/icon-512.png`, gemaakt uit `lightpod.svg`);
+  - een voorstel voor de zin over Android-back-ups in `PRIVACY.md` (niet zelf aangepast);
+  - targetSdk 36 voldoet aan de eis van Google Play sinds 31 augustus 2026.
 
 ## 5. Beslissingen
 

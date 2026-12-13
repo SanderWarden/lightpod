@@ -22,8 +22,23 @@ android {
         versionName = "0.1"
     }
 
+    // Alleen in de workflow "Android release": de uploadsleutel komt uit GitHub-secrets (fase 6),
+    // nooit uit de code. Zonder die sleutel blijft de release-build onondertekend.
+    signingConfigs {
+        val keystore = System.getenv("LIGHTPOD_UPLOAD_KEYSTORE")
+        if (!keystore.isNullOrEmpty()) {
+            create("upload") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("LIGHTPOD_UPLOAD_STORE_PASSWORD")
+                keyAlias = System.getenv("LIGHTPOD_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("LIGHTPOD_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
             // R8: haalt ongebruikte code en plaatjes weg, zodat de app kleiner is (fase 5).
             isMinifyEnabled = true
             isShrinkResources = true
