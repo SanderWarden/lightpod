@@ -96,7 +96,7 @@ Voor Android geldt hetzelfde.
 
 ## 2. Technische keuze
 
-**Aanbeveling: een native Android-app in Kotlin.**
+**Besloten: een native Android-app in Kotlin.**
 
 | iOS (Sander) | Android |
 |---|---|
@@ -132,7 +132,7 @@ android/app/src/main/java/<pakketnaam>/
   ui/                  ← ContentView.swift    (schermen)
 ```
 
-**Minimale Android-versie**: voorstel Android 8.0 (API 26).
+**Minimale Android-versie**: Android 8.0 (API 26), besloten.
 
 - De iOS-code gebruikt in vier queries SQL-"UPSERT" (`ON CONFLICT … DO UPDATE`): positie opslaan, als beluisterd markeren, de feed-validators opslaan en afleveringen samenvoegen. Androids ingebouwde SQLite kent dat pas vanaf Android 11.
 - Die queries schrijven we om naar `INSERT OR IGNORE` + `UPDATE`. Dan werkt alles vanaf Android 8.
@@ -170,7 +170,7 @@ android/app/src/main/java/<pakketnaam>/
    - Die voorgrond moet kleiner. De punten van de driehoek liggen nu op een cirkel van ongeveer 91% van de breedte, terwijl de veilige zone een cirkel van 61% is. Op ronde iconen zouden de punten dus worden afgesneden.
    - Daarom zetten we de driehoek opnieuw in het midden (nodig: een cirkel van ~83%) en verkleinen we hem tot ongeveer 70%. We controleren dat met een ronde en een afgeronde uitsnede.
    - Er komt ook een monochrome laag bij, voor de thema-iconen van Android 13+.
-   - De beste bron is het logo als SVG. Anders werken we vanuit `MyApp/Assets.xcassets/AppIcon.appiconset/icon-1024.png`.
+   - De bron is het SVG-logo, dat eraan komt.
 
 ## 4. Fasen
 
@@ -248,22 +248,28 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
   - de winkeltekst: de bestaande `AppStore/en-US/description.txt` werkt ook hier;
   - screenshots, een icoon van 512 px en de link naar het privacybeleid;
   - het formulier "Data safety": geen account en geen analytics. Zoektermen gaan naar Apple, feeds en audio naar de makers van de podcasts.
-- We publiceren via een ontwikkelaarsaccount van het type Organisatie op naam van Sanders BV. Daarvoor is een D-U-N-S-nummer nodig (hetzelfde als bij Apple). De verplichte gesloten test met 12 testers gedurende 14 dagen geldt alleen voor nieuwe persoonlijke accounts, niet voor een organisatie-account.
+- We publiceren via Sanders Google Play-account. Is dat een persoonlijk account dat na 13 november 2023 is aangemaakt, dan eist Google eerst een gesloten test met minstens 12 testers, 14 dagen lang. Plan dat op tijd in. Voor een organisatie-account of een ouder persoonlijk account geldt die eis niet.
 - Het privacybeleid (`PRIVACY.md`) klopt grotendeels ook voor Android. Alleen de zin over back-ups moet erbij voor Android.
 
 ## 5. Beslissingen
 
-1. **Native Kotlin in plaats van Expo?** Aanbeveling: ja (zie hoofdstuk 2).
-2. **Pakketnaam (`applicationId`).** Die is na publicatie nooit meer te wijzigen. Voorstel: `nl.lightpod`, omdat Sander het domein lightpod.nl heeft.
-3. **Google Play-account:** voorstel een organisatie-account op naam van de BV (zie fase 6).
-4. **Minimale Android-versie.** Voorstel: Android 8.0.
-5. **Waar staat de code?** Besloten: in deze repository, met iOS en Android naast elkaar. Nog open:
-   - Onder welke licentie? Deze repository heeft er (nog) geen.
-   - Een schriftelijke afspraak dat de BV de Android-code mag gebruiken.
-   - Gaat de repository later naar een GitHub-organisatie van de BV?
-6. **Heeft Sander het logo als SVG?**
-7. **Taal:** alleen Engels, zoals iOS, of ook Nederlands?
-8. **Zoekland:** vast NL, zoals iOS, of het land van de telefoon?
+### Besloten (13 december 2026)
+
+- **Techniek:** een native Android-app in Kotlin (hoofdstuk 2).
+- **Google Play:** we publiceren via Sanders Google Play-account.
+- **Minimale Android-versie:** Android 8.0 (API 26).
+- **Taal:** Engels, zoals de iOS-app.
+- **Zoekland:** NL, zoals de iOS-app. Verandert dat in iOS, dan verandert het in Android mee.
+- **Code:** iOS en Android staan in deze repository.
+- **Logo:** er komt een SVG-versie. Daaruit maken we het Android-icoon.
+
+### Nog open
+
+1. **Pakketnaam (`applicationId`).** Die kan na publicatie niet meer veranderen. Voorstel: `nl.lightpod`, omdat het domein lightpod.nl van Sander is. Dit moet vóór fase 0 vastliggen.
+2. **Wat voor Play-account het is.**
+   - Een organisatie-account, of een persoonlijk account van vóór 13 november 2023: geen extra eis.
+   - Een persoonlijk account van daarna: Google eist eerst een gesloten test met minstens 12 testers, 14 dagen lang (fase 6).
+3. **Licentie** voor de repository, en een afspraak over het gebruik van de Android-code.
 
 ## 6. Gelijk blijven met iOS
 
