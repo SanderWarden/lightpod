@@ -1,5 +1,4 @@
 import SwiftUI
-import ImageIO
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var phase
@@ -54,6 +53,12 @@ struct ContentView: View {
                             Button("Retry") { playback.play() }
                                 .buttonStyle(.bordered)
                         } else {
+                            Button { playback.rewind() } label: {
+                                Image(systemName: "gobackward.15")
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Back 15 seconds")
                             forwardButton
                             Button { playback.toggle() } label: {
                                 Image(systemName: playback.active ? "pause.fill" : "play.fill")
@@ -151,7 +156,6 @@ struct ContentView: View {
     private var playlist: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                Text("Playlist").font(.largeTitle.bold())
                 if library.playlist.isEmpty {
                     Text("Use the plus button next to an episode to add it to your playlist.")
                         .foregroundStyle(.secondary)
@@ -173,51 +177,6 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    HStack(spacing: 12) {
-                        if let episode = playback.episode {
-                            let podcast = library.follows.first { show in
-                                episode.feedURL.map { $0 == show.url } ?? (show.title == episode.show)
-                            }
-                            let file = podcast?.episodes.first?.coverFile ?? episode.coverFile
-                            PodcastThumbnail(file: file)
-                                .id(file.map(library.availableCovers.contains) ?? false)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(episode.show).font(.subheadline).foregroundStyle(.white.opacity(0.8))
-                                Text(episode.title).font(.headline)
-                                playbackStatus
-                                HStack(spacing: 8) {
-                                    Button { playback.toggle() } label: {
-                                        Image(systemName: playback.active ? "pause.fill" : "play.fill")
-                                            .foregroundStyle(.black)
-                                            .frame(width: 44, height: 44)
-                                            .background(.mint, in: Circle())
-                                    }
-                                    .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
-                                    .help(playback.active ? "Pause" : "Resume playback")
-                                    Button { playback.rewind() } label: {
-                                        Image(systemName: "gobackward.15")
-                                            .frame(width: 44, height: 44)
-                                            .background(.white.opacity(0.13), in: Circle())
-                                    }
-                                    .accessibilityLabel("Back 15 seconds")
-                                    .help("Back 15 seconds")
-                                    forwardButton
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.top, 4)
-                                if destination == .episodes {
-                                    PlaybackBar(playback: playback).id(episode.id)
-                                }
-                            }
-                        } else {
-                            PodcastThumbnail(file: nil)
-                            Text("Choose an episode in Podcasts").font(.headline)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(red: 0.045, green: 0.20, blue: 0.19), in: RoundedRectangle(cornerRadius: 16))
                     LazyVStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("Recent Episodes").font(.title2.bold())
@@ -265,7 +224,6 @@ struct ContentView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle(destination == .episodes ? "Episodes" : (destination == .playlist ? "Playlist" : "Podcasts"))
         }
     }
 
@@ -325,51 +283,6 @@ private struct RecentRows: View {
     }
 }
 
-private struct PodcastThumbnail: View {
-    let file: String?
-    @State private var artwork: CGImage?
-
-    var body: some View {
-        ZStack {
-            Color.white.opacity(0.12)
-            if let artwork {
-                Image(decorative: artwork, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "waveform").foregroundStyle(.mint)
-            }
-        }
-        .frame(width: 52, height: 52)
-        .clipShape(RoundedRectangle(cornerRadius: 9))
-        .accessibilityHidden(true)
-        .task(id: file) {
-            artwork = nil
-            guard let file,
-                  let source = CGImageSourceCreateWithURL(URL.cachesDirectory.appending(path: file) as CFURL, nil) else { return }
-            artwork = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        }
-    }
-}
-
-private struct RecordArt: View {
-    var body: some View {
-        Canvas { context, size in
-            let side = min(size.width, size.height) * 0.94
-            let disc = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
-            context.fill(Path(ellipseIn: disc), with: .color(Color(red: 0.08, green: 0.29, blue: 0.27)))
-            for ring in 0..<10 {
-                let inset = side * (0.025 + CGFloat(ring) * 0.031)
-                context.stroke(Path(ellipseIn: disc.insetBy(dx: inset, dy: inset)), with: .color(.white.opacity(0.23)), lineWidth: 1)
-            }
-            let label = disc.insetBy(dx: side * 0.35, dy: side * 0.35)
-            context.fill(Path(ellipseIn: label), with: .color(.mint))
-            context.fill(Path(ellipseIn: disc.insetBy(dx: side * 0.48, dy: side * 0.48)), with: .color(.black))
-        }
-        .frame(height: 154)
-    }
-}
-
 private struct ListenButton: ButtonStyle {
     let primary: Bool
 
@@ -419,14 +332,12 @@ private struct EpisodeRow: View {
             if isActive { playback.pause() } else { select(episode) }
         } label: {
             HStack(spacing: 10) {
-                if podcastDetail {
-                    Image(systemName: isActive ? "pause.fill" : "play.fill")
-                        .font(.caption.bold())
-                        .foregroundStyle(.primary)
-                        .frame(width: 32, height: 32)
-                        .background(.teal.opacity(0.14), in: Circle())
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: isActive ? "pause.fill" : "play.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .background(.teal.opacity(0.14), in: Circle())
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     if podcastDetail, let date = episode.published {
                         Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en"))))
@@ -507,30 +418,6 @@ private struct CatalogView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                 if feedTitle == nil {
                     VStack(alignment: .leading, spacing: 16) {
-                        HStack(alignment: .bottom, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 18) {
-                                Image(systemName: "waveform")
-                                    .font(.title2.bold())
-                                    .foregroundStyle(.mint)
-                                    .accessibilityHidden(true)
-                                Text(embedded ? "Podcasts" : "Choose an Episode")
-                                    .font(.largeTitle.bold())
-                                    .accessibilityAddTraits(.isHeader)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(24)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(alignment: .trailing) {
-                            RecordArt()
-                                .frame(width: 142)
-                                .rotationEffect(.degrees(-18))
-                                .offset(x: 28, y: 8)
-                                .accessibilityHidden(true)
-                        }
-                        .background(Color(red: 0.045, green: 0.20, blue: 0.19))
-                        .clipShape(RoundedRectangle(cornerRadius: 28))
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                             TextField("Podcast name or RSS link", text: $query)
@@ -580,7 +467,7 @@ private struct CatalogView: View {
                         }
                         .buttonStyle(.plain)
                         Text(title.isEmpty ? feedTitle : title)
-                            .font(.largeTitle.bold()).foregroundStyle(.white)
+                            .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                         if !episodes.isEmpty || following {
                             Button {
@@ -596,9 +483,7 @@ private struct CatalogView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(24)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(red: 0.045, green: 0.20, blue: 0.19), in: RoundedRectangle(cornerRadius: 24))
                 }
                 if let error = library.message { Text(error).foregroundStyle(.secondary) }
                 if loading { ProgressView("Loading…").padding() }
