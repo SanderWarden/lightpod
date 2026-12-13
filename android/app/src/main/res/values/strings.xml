@@ -26,6 +26,8 @@
     <string name="playback_position">Playback position</string>
     <string name="couldnt_play_episode">Couldn’t play episode</string>
     <string name="retry">Retry</string>
+    <string name="open_player">Open player</string>
+    <string name="close_player">Close player</string>
 
     <!-- Slaaptimer -->
     <string name="sleep_timer">Sleep timer</string>
@@ -33,6 +35,7 @@
     <string name="timer_off">Off</string>
     <string name="minutes_short">%1$d min</string>
     <string name="end_of_episode">End of episode</string>
+    <string name="end_short">End</string>
     <string name="cancel_timer">Cancel timer</string>
     <string name="stops_at">Stops at %1$s</string>
     <string name="stops_at_episode_end">Stops at the end of this episode</string>

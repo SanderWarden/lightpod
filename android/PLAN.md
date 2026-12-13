@@ -186,6 +186,13 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Tussen het einde van een aflevering en het begin van de volgende uit de playlist staat de speler even stil. Zonder maatregel zou de volgende aflevering met het scherm uit dus niet starten.
    - Daarom ziet de melding de speler tijdens die overstap als "aan het laden" (`Playback.advancing`, `SessionPlayer.handover` in `PlaybackService.kt`). Pauzeer je, gaat er iets mis of kies je iets anders, dan vervalt dat meteen.
 
+10. **Minispeler en volledige speler (ontwerp "Mini-player redesign", op verzoek van Ralf; nog niet besproken met Sander).**
+   - De minispeler is een losse kaart onderaan (ontwerp A, "zwevende kaart"): hoesje, titel, podcast met resterende tijd, één knop afspelen/pauze (of Retry), en een dunne voortgangslijn. De lijst loopt eronderdoor.
+   - Tik je op de kaart, dan opent de volledige speler: hoesje, titel en datum, de schuifbalk met verstreken en resterende tijd, 15 seconden terug, afspelen/pauze, 15 seconden vooruit, de slaaptimer en de playlistknop. De terugknop of het pijltje omlaag sluit hem.
+   - Dit wijkt af van iOS (`86c484e`), waar slaaptimer, 15 seconden en de schuifbalk in de minispeler zelf staan. Er komen geen functies bij: alles stond er al, het staat alleen anders.
+   - Afspeelsnelheid uit het ontwerp is weggelaten (hoofdstuk 1, "Bewust níet"), net als de knop "More options", die geen functie had.
+   - Sander beslist of iOS hetzelfde krijgt, of dat Android terug moet naar het iOS-ontwerp.
+
 ## 4. Fasen
 
 Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als" op een echte telefoon is nagelopen. Sander vergelijkt het gedrag met iOS.

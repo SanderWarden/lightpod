@@ -1,8 +1,11 @@
 package nl.sandergrootendorst.lightpod.ui
 
+import android.graphics.BitmapFactory
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -13,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,11 +27,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,18 +43,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -60,97 +75,299 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import nl.sandergrootendorst.lightpod.Episode
+import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.SleepTimer
+import java.io.File
 import java.util.Date
 import java.util.Locale
 
-// Tegenhanger van de minispeler onderaan (safeAreaInset), playbackStatus, sleepTimerMenu,
-// forwardButton en PlaybackBar in ContentView.swift (iOS tot en met 86c484e). De balk loopt
+// De minispeler (ontwerp A, "zwevende kaart") en de volledige speler. Nieuw ten opzichte van iOS
+// (tot en met 86c484e): daar staan slaaptimer, 15 seconden en de schuifbalk in de minispeler zelf.
+// Hier staan die in de volledige speler, die opent als je op de kaart tikt. De voortgang loopt
 // alleen mee zolang de app in beeld is (Playback.setVisible); op de achtergrond niet.
 
+/** Hoeveel ruimte de lijsten onderaan vrijhouden voor de zwevende minispeler (0 zonder speler). */
+val LocalPlayerInset = staticCompositionLocalOf { 0.dp }
+
+/** Hoogte van de kaart plus de marge eronder: de lijsten lopen eronderdoor, maar hun laatste regel blijft vrij. */
+val MiniPlayerSpace = 64.dp + 20.dp + 16.dp
+
 /**
- * De minispeler onderaan elk tabblad, zodra er een aflevering gekozen is: podcast, titel, status,
- * slaaptimer, 15 seconden terug en vooruit, afspelen/pauze en de schuifbalk. Na een fout staat er
- * alleen Retry. Hij loopt door tot onder de navigatiebalk.
+ * De minispeler: een losse kaart onderaan elk tabblad, zodra er een aflevering gekozen is. Hoesje,
+ * titel, podcast met resterende tijd of status, en één knop (afspelen/pauze, of Retry na een fout).
+ * Onderin een dunne voortgangslijn. Tikken op de kaart opent de volledige speler.
  */
 @Composable
-fun MiniPlayer(playback: Playback) {
+fun MiniPlayer(playback: Playback, library: Library, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val episode = playback.episode ?: return
+    Box(
+        modifier
+            .fillMaxWidth()
+            // Een zachte overgang naar zwart, zodat de lijst onder de kaart wegloopt.
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Black))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(start = 12.dp, end = 12.dp, top = 36.dp, bottom = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val openLabel = stringResource(R.string.open_player)
+        Box(
+            Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(CardDark)
+                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(16.dp)),
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(role = Role.Button, onClickLabel = openLabel, onClick = onOpen),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(episode, library, size = 44.dp, corner = 10.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            episode.title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            statusLine(playback, episode.show),
+                            fontSize = 13.sp,
+                            color = if (playback.playbackFailed) Color.White else CardSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
+                if (playback.playbackFailed) {
+                    // Na een fout: alleen opnieuw proberen.
+                    OutlinedButton(
+                        onClick = playback::play,
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = secondary(0.15f), contentColor = Mint),
+                        border = null,
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    ) { Text(stringResource(R.string.retry)) }
+                } else {
+                    PlayPauseButton(playback, size = 44.dp, icon = 18.dp)
+                }
+            }
+            ProgressLine(playback, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** "Couldn’t play episode", "Starting…", of de podcast met de resterende minuten. */
+@Composable
+private fun statusLine(playback: Playback, show: String): String = when {
+    playback.playbackFailed -> stringResource(R.string.couldnt_play_episode)
+    playback.showsStarting -> stringResource(R.string.starting)
+    else -> playback.remainingMinutes?.let { show + " · " + stringResource(R.string.minutes_remaining, it) } ?: show
+}
+
+/** De dunne voortgangslijn onderin de kaart: alleen om te zien, schuiven gaat in de volledige speler. */
+@Composable
+private fun ProgressLine(playback: Playback, modifier: Modifier) {
+    val duration = playback.durationMs
+    val fraction = if (duration != null && duration > 0) (playback.elapsedMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Canvas(modifier.fillMaxWidth().height(2.dp).clearAndSetSemantics {}) {
+        drawRect(Color.White.copy(alpha = 0.08f))
+        drawRect(Mint, size = Size(size.width * fraction, size.height))
+    }
+}
+
+/** De ronde mint knop voor afspelen/pauze. */
+@Composable
+private fun PlayPauseButton(playback: Playback, size: Dp, icon: Dp) {
+    RoundButton(
+        label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
+        background = Mint,
+        onClick = playback::toggle,
+        size = size,
+    ) {
+        Icon(
+            if (playback.active) LightpodIcons.Pause else LightpodIcons.Play,
+            contentDescription = null,
+            tint = Color.Black,
+            modifier = Modifier.size(icon),
+        )
+    }
+}
+
+/**
+ * Het hoesje van de podcast uit de cache (fase 4), of anders de eerste letters van de podcast op
+ * donkergroen. Het hoesje is 160 pixels, zoals op iOS; groot getoond is het dus wat zacht.
+ */
+@Composable
+fun Cover(episode: Episode, library: Library, size: Dp, corner: Dp) {
+    val context = LocalContext.current
+    val file = library.follows.firstOrNull { show ->
+        episode.feedURL?.let { it == show.url } ?: (show.title == episode.show)
+    }?.episodes?.firstOrNull()?.coverFile ?: episode.coverFile
+    // Opnieuw kijken zodra er een hoesje bij komt.
+    val ready = file != null && file in library.availableCovers
+    val image by produceState<ImageBitmap?>(null, file, ready) {
+        value = file?.let { name ->
+            withContext(Dispatchers.IO) {
+                val path = File(context.cacheDir, name)
+                if (path.exists()) BitmapFactory.decodeFile(path.path)?.asImageBitmap() else null
+            }
+        }
+    }
+    val shape = RoundedCornerShape(corner)
+    val picture = image
+    if (picture != null) {
+        Image(
+            picture,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.High,
+            modifier = Modifier.size(size).clip(shape),
+        )
+    } else {
+        Box(
+            Modifier.size(size).clip(shape).background(CoverGreen).clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                initials(episode.show),
+                color = Mint,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.3f).sp,
+            )
+        }
+    }
+}
+
+/** Hooguit twee beginletters van de podcastnaam. */
+fun initials(name: String): String =
+    name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
+
+/**
+ * De volledige speler (ontwerp "Volledige speler"): sluiten, de podcast, het hoesje, titel en datum,
+ * de schuifbalk met verstreken en resterende tijd, 15 seconden terug, afspelen/pauze, 15 seconden
+ * vooruit, en daaronder de slaaptimer en de playlistknop. Geen afspeelsnelheid: die zit bewust niet
+ * in Lightpod (PLAN.md, "Bewust níet").
+ */
+@Composable
+fun FullPlayer(playback: Playback, library: Library, onClose: () -> Unit) {
     val episode = playback.episode ?: return
     Column(
         Modifier
-            .fillMaxWidth()
-            .background(CardGreen)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+            .fillMaxSize()
+            // Een eigen aanraakvlak, zodat tikken niet doorgaan naar de tabbladen eronder.
+            .pointerInput(Unit) {}
+            .background(Color.Black)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        HorizontalDivider()
-        val width = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp)
+        val width = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+        Row(width.padding(horizontal = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(stringResource(R.string.close_player), Color.Transparent, onClose, size = 44.dp) {
+                Icon(LightpodIcons.ChevronDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+            Text(
+                episode.show,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFA3A3A3),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(48.dp))
+        }
+        Spacer(Modifier.height(28.dp))
+        Cover(episode, library, size = 280.dp, corner = 20.dp)
+        Spacer(Modifier.height(36.dp))
+        Column(width) {
+            Text(episode.title, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            val details = listOfNotNull(episode.show, episode.published?.let(::episodeDate)).joinToString(" · ")
+            Text(details, fontSize = 14.sp, color = Color(0xFF8C8C8C), modifier = Modifier.padding(top = 6.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        key(episode.id) { PlaybackBar(playback, width) }
+        PlaybackStatus(playback)
+        Spacer(Modifier.height(28.dp))
         Row(
-            width.padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    episode.show,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    episode.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                PlaybackStatus(playback)
-            }
-            SleepTimerButton(playback)
             if (playback.playbackFailed) {
-                // Na een fout: alleen opnieuw proberen.
                 OutlinedButton(
                     onClick = playback::play,
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = secondary(0.15f), contentColor = Mint),
                     border = null,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = 56.dp),
                 ) { Text(stringResource(R.string.retry)) }
             } else {
-                // 15 terug zonder rondje, 15 vooruit met rondje, zoals op iOS.
-                RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind) { Fifteen(forward = false) }
-                RoundButton(stringResource(R.string.forward_15_seconds), Color.White.copy(alpha = 0.13f), playback::forward) {
-                    Fifteen(forward = true)
+                RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind, size = 56.dp) {
+                    Fifteen(forward = false, size = 34.dp)
                 }
-                RoundButton(
-                    label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
-                    background = Mint,
-                    onClick = playback::toggle,
-                ) {
-                    Icon(if (playback.active) LightpodIcons.Pause else LightpodIcons.Play, contentDescription = null, tint = Color.Black)
+                PlayPauseButton(playback, size = 72.dp, icon = 28.dp)
+                RoundButton(stringResource(R.string.forward_15_seconds), Color.Transparent, playback::forward, size = 56.dp) {
+                    Fifteen(forward = true, size = 34.dp)
                 }
             }
         }
-        key(episode.id) { PlaybackBar(playback, width) }
+        Spacer(Modifier.height(36.dp))
+        Row(width, horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            SleepTimerButton(playback)
+            PlaylistButton(episode, library)
+        }
     }
 }
 
-/** "Couldn’t play episode" na een fout, "Starting…" zolang het starten duurt, anders "N min remaining". */
+/** + / ✓ in de volledige speler, zoals in de afleveringsregels. */
+@Composable
+private fun PlaylistButton(episode: Episode, library: Library) {
+    val added = episode.id in library.playlistIDs
+    RoundButton(
+        stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist),
+        Color.Transparent,
+        { library.startTogglePlaylist(episode) },
+        size = 48.dp,
+    ) {
+        Icon(
+            if (added) LightpodIcons.CheckCircle else LightpodIcons.AddCircle,
+            contentDescription = null,
+            tint = if (added) Teal else LightGray,
+        )
+    }
+}
+
+/** In de volledige speler: "Couldn’t play episode" na een fout, "Starting…" zolang het starten duurt. */
 @Composable
 private fun PlaybackStatus(playback: Playback) {
     val style = MaterialTheme.typography.bodySmall
     when {
         playback.playbackFailed -> Text(stringResource(R.string.couldnt_play_episode), style = style, color = Color.White)
         playback.showsStarting -> Text(stringResource(R.string.starting), style = style, color = Color.White)
-        else -> playback.remainingMinutes?.let {
-            Text(stringResource(R.string.minutes_remaining, it), style = style, color = Secondary)
-        }
     }
 }
 
@@ -165,23 +382,34 @@ private fun SleepTimerButton(playback: Playback) {
     val label = stringResource(R.string.sleep_timer)
     val value = stringResource(if (timer == null) R.string.timer_off else R.string.timer_on)
     Box {
-        Box(
+        Row(
             Modifier
-                .size(48.dp)
-                .clip(CircleShape)
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(24.dp))
                 .clickable { open = true }
-                .semantics {
+                .clearAndSetSemantics {
                     contentDescription = label
                     stateDescription = value
                     role = Role.Button
-                },
-            contentAlignment = Alignment.Center,
+                }
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 if (timer == null) LightpodIcons.Moon else LightpodIcons.MoonFilled,
                 contentDescription = null,
-                tint = if (timer == null) Secondary else Mint,
+                tint = if (timer == null) LightGray else Mint,
             )
+            // Wanneer hij stopt, kort: de kloktijd of "End"; niets zonder timer.
+            when (timer) {
+                is SleepTimer.Deadline -> Text(
+                    DateFormat.getTimeFormat(LocalContext.current).format(Date(timer.at)),
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Mint,
+                )
+                SleepTimer.EpisodeEnd -> Text(stringResource(R.string.end_short), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Mint)
+                null -> {}
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             when (timer) {
@@ -232,13 +460,13 @@ private fun MenuNote(text: String) {
     )
 }
 
-/** Een ronde knop van 44 punten, met een aanraakvlak van minstens 48 dp. */
+/** Een ronde knop, met een aanraakvlak van minstens 48 dp. */
 @Composable
-private fun RoundButton(label: String, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun RoundButton(label: String, background: Color, onClick: () -> Unit, size: Dp = 44.dp, content: @Composable () -> Unit) {
     Box(
         Modifier
             .minimumInteractiveComponentSize()
-            .size(44.dp)
+            .size(size)
             .clip(CircleShape)
             .background(background)
             .clickable(role = Role.Button, onClick = onClick)
@@ -249,15 +477,15 @@ private fun RoundButton(label: String, background: Color, onClick: () -> Unit, c
 
 /** gobackward.15 of goforward.15: een pijl met het getal 15 erin. Vooruit is de pijl gespiegeld. */
 @Composable
-private fun Fifteen(forward: Boolean) {
+private fun Fifteen(forward: Boolean, size: Dp = 28.dp) {
     val mirror = if (forward) -1f else 1f
     Box(Modifier.scale(scaleX = mirror, scaleY = 1f), contentAlignment = Alignment.Center) {
-        Icon(LightpodIcons.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+        Icon(LightpodIcons.Replay, contentDescription = null, tint = LightGray, modifier = Modifier.size(size))
         // Het getal zelf niet spiegelen.
         Text(
             "15",
-            color = Color.White,
-            fontSize = 8.sp,
+            color = LightGray,
+            fontSize = (size.value * 0.29f).sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 4.dp).scale(scaleX = mirror, scaleY = 1f),
         )
@@ -298,10 +526,10 @@ private fun PlaybackBar(playback: Playback, modifier: Modifier = Modifier) {
             },
         )
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
-            val style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
-            Text(stamp, style = style, color = Secondary)
+            val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+            Text(stamp, style = style, color = Color(0xFF8C8C8C))
             Spacer(Modifier.weight(1f))
-            Text(timestamp(duration), style = style, color = Secondary)
+            Text("-" + timestamp(duration - position.toLong()), style = style, color = Color(0xFF8C8C8C))
         }
     }
 }
@@ -349,10 +577,10 @@ private fun ScrubBar(
         val radius = THUMB_RADIUS.toPx()
         val y = size.height / 2
         val line = 4.dp.toPx()
+        // Het ontwerp: een donkergrijze lijn, mint tot waar je bent, en een klein wit bolletje.
         val x = radius + fraction.coerceIn(0f, 1f) * (size.width - 2 * radius)
         drawLine(TrackFill, Offset(radius, y), Offset(size.width - radius, y), line, StrokeCap.Round)
         drawLine(Mint, Offset(radius, y), Offset(x, y), line, StrokeCap.Round)
-        drawCircle(Color.Black.copy(alpha = 0.25f), radius + 0.5.dp.toPx(), Offset(x, y + 1.dp.toPx()))
         drawCircle(Color.White, radius, Offset(x, y))
     }
 }
@@ -361,10 +589,16 @@ private fun ScrubBar(
 private fun along(x: Float, width: Int, radius: Float): Float =
     ((x - radius) / (width - 2 * radius)).coerceIn(0f, 1f)
 
-private val THUMB_RADIUS = 14.dp
+private val THUMB_RADIUS = 7.dp
 
-// Apple's systemFill in de donkere stand (R120 G120 B128 op 36%): het nog niet gespeelde deel.
-private val TrackFill = Color(0x5C787880)
+// Het nog niet gespeelde deel van de schuifbalk.
+private val TrackFill = Color(0xFF2A2A2A)
+
+// Kleuren uit het ontwerp "Mini-player redesign".
+private val CardDark = Color(0xFF121A1A)
+private val CardSecondary = Color(0xFF8F9C9B)
+private val CoverGreen = Color(0xFF0E3330)
+private val LightGray = Color(0xFFCFCFCF)
 
 /** 4:05, of 1:02:05 vanaf een uur. */
 fun timestamp(ms: Long): String {

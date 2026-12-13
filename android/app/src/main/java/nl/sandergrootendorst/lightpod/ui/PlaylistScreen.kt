@@ -28,7 +28,7 @@ import nl.sandergrootendorst.lightpod.R
 fun PlaylistScreen(library: Library, playback: Playback, select: (Episode) -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(24.dp),
+        contentPadding = PaddingValues(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 24.dp + LocalPlayerInset.current),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
