@@ -650,18 +650,25 @@ private struct CatalogView: View {
 private struct PlaybackBar: View {
     let playback: Playback
     @State private var draft: Double?
+    @State private var isDragging = false
 
     var body: some View {
         if let duration = playback.durationSeconds {
             let position = min(draft ?? playback.elapsedSeconds, duration)
             VStack(spacing: 0) {
-                Slider(value: Binding(get: { position }, set: { draft = $0 }),
-                       in: 0...duration) { editing in
-                    if !editing, let draft {
-                        playback.scrub(to: draft)
-                        self.draft = nil
+                Slider(value: Binding(
+                    get: { min(draft ?? playback.elapsedSeconds, duration) },
+                    set: { value in
+                        if isDragging { draft = value }
+                        else { playback.scrub(to: value) }
                     }
-                }
+                ), in: 0...duration, onEditingChanged: { editing in
+                    isDragging = editing
+                    if !editing, let target = draft {
+                        draft = nil
+                        playback.scrub(to: target)
+                    }
+                })
                 .disabled(!playback.canScrub)
                 .accessibilityLabel("Playback position")
                 .accessibilityValue(timestamp(position))

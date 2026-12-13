@@ -71,6 +71,7 @@ import os
     private var activationRequest: UUID?
     #endif
     private var sessionReady = false
+    private var seekRequest: UUID?
     private var restored = false
     private let history = EpisodeArchive()
     private var historyTask: Task<Void, Never>?
@@ -223,6 +224,7 @@ import os
     }
 
     private func unload() {
+        seekRequest = nil
         durationObservation = nil
         remainingMinutes = nil
         durationSeconds = nil
@@ -350,7 +352,7 @@ import os
 
     func save() {
         let seconds = player.currentTime().seconds
-        if restored && seconds.isFinite { offset = max(0, seconds) }
+        if seekRequest == nil && restored && seconds.isFinite { offset = max(0, seconds) }
         storeOffset()
     }
 
@@ -410,7 +412,7 @@ import os
             return
         }
         if durationSeconds != duration { durationSeconds = duration }
-        let seconds = position ?? (restored ? player.currentTime().seconds : offset)
+        let seconds = seekRequest != nil ? offset : (position ?? (restored ? player.currentTime().seconds : offset))
         guard seconds.isFinite else { return }
         elapsedSeconds = max(0, seconds.rounded(.down))
         remainingMinutes = Int(exactly: ceil(max(0, duration - seconds) / 60))
@@ -430,7 +432,19 @@ import os
         updateRemaining(position: seconds)
         storeOffset()
         if !isVisible { configureTimeObserver() }
-        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        guard let item = player.currentItem else { return }
+        let request = UUID()
+        seekRequest = request
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.seekRequest == request, self.player.currentItem === item else { return }
+                self.seekRequest = nil
+                self.updateRemaining()
+                self.updateNowPlaying()
+                self.save()
+            }
+        }
         updateNowPlaying()
     }
 
