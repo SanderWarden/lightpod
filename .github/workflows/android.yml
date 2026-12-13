@@ -44,6 +44,17 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Unittests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Testverslag bewaren (alleen als een test faalt)
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: unittest-verslag
+          path: android/app/build/reports/tests/testDebugUnitTest/
+          retention-days: 14
+
       - name: Test-APK bouwen
         run: ./gradlew --no-daemon assembleDebug
 

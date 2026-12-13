@@ -1,0 +1,215 @@
+package nl.sandergrootendorst.lightpod
+
+import java.math.BigDecimal
+import java.util.Calendar
+
+// Tegenhanger van EpisodeArchive.swift: dezelfde tabellen en queries.
+// Verschil: Android 8 heeft SQLite 3.18 en kent nog geen UPSERT (ON CONFLICT … DO UPDATE).
+// Die queries zijn omgeschreven naar INSERT OR IGNORE + UPDATE, of naar een losse INSERT of UPDATE.
+// Er zijn geen migraties: Android begint schoon (PLAN.md, hoofdstuk 3).
+
+/** De database zelf. Op de telefoon Androids SQLite (AndroidDatabase.kt), in de tests een gewone SQLite. */
+interface Sql {
+    /** Voert een schrijfopdracht uit en geeft het aantal gewijzigde rijen. */
+    fun execute(sql: String, args: List<String?> = emptyList()): Int
+    fun <T> query(sql: String, args: List<String> = emptyList(), read: (SqlRow) -> T): List<T>
+    fun <T> transaction(work: () -> T): T
+}
+
+interface SqlRow {
+    fun text(index: Int): String?
+    fun long(index: Int): Long
+}
+
+data class FollowedPodcast(val title: String, val url: String, val episodes: List<Episode>) {
+    val id: String get() = url
+}
+
+class EpisodeArchive(private val db: Sql) {
+
+    companion object {
+        /** Swift's Date.distantPast in seconden sinds 1970: de datum van een aflevering zonder datum. */
+        const val DISTANT_PAST = -62135769600.0
+
+        val SCHEMA = listOf(
+            "CREATE TABLE IF NOT EXISTS podcasts(feed TEXT PRIMARY KEY, title TEXT NOT NULL)",
+            """CREATE TABLE IF NOT EXISTS episodes(feed TEXT NOT NULL REFERENCES podcasts(feed) ON DELETE CASCADE,
+                audio TEXT NOT NULL, guid TEXT, published REAL NOT NULL, expires REAL NOT NULL, payload TEXT NOT NULL,
+                PRIMARY KEY(feed,audio))""",
+            "CREATE INDEX IF NOT EXISTS feed_guid ON episodes(feed,guid)",
+            "CREATE INDEX IF NOT EXISTS feed_date ON episodes(feed,published DESC)",
+            "CREATE INDEX IF NOT EXISTS audio_date ON episodes(audio,published DESC,feed)",
+            "CREATE INDEX IF NOT EXISTS recent_cursor ON episodes((-published),audio,feed)",
+            "CREATE TABLE IF NOT EXISTS validators(feed TEXT PRIMARY KEY REFERENCES podcasts(feed) ON DELETE CASCADE, etag TEXT, modified TEXT)",
+            "CREATE INDEX IF NOT EXISTS episode_page ON episodes(feed,published DESC,audio DESC)",
+            "CREATE TABLE IF NOT EXISTS history(audio TEXT PRIMARY KEY, position REAL NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0)",
+            "CREATE INDEX IF NOT EXISTS expires_index ON episodes(expires,audio)",
+            "CREATE INDEX IF NOT EXISTS heard_index ON history(audio) WHERE heard=1",
+            """CREATE TABLE IF NOT EXISTS collection_items(
+                ordinal INTEGER PRIMARY KEY, collection TEXT NOT NULL, audio TEXT NOT NULL,
+                payload TEXT NOT NULL, UNIQUE(collection,audio))""",
+            "CREATE INDEX IF NOT EXISTS collection_order ON collection_items(collection,ordinal)",
+        )
+
+        /** Seconden als tekst zonder E-notatie, zoals iOS de waarden als tekst meegeeft. */
+        fun seconds(milliseconds: Long?): String =
+            number(milliseconds?.let { it / 1000.0 } ?: DISTANT_PAST)
+
+        private fun number(value: Double): String = BigDecimal.valueOf(value).toPlainString()
+
+        /** Een maand na het begin, in de tijdzone van de telefoon (Calendar.current op iOS). */
+        fun expiry(start: Long): Long = Calendar.getInstance().apply {
+            timeInMillis = start
+            add(Calendar.MONTH, 1)
+        }.timeInMillis
+    }
+
+    @Synchronized
+    fun start(): List<FollowedPodcast> = podcasts()
+
+    private fun podcasts(): List<FollowedPodcast> {
+        // Per podcast alleen de nieuwste aflevering, voor het hoesje in de speler.
+        val rows = db.query(
+            """SELECT feed,title,(SELECT payload FROM episodes WHERE feed=podcasts.feed ORDER BY published DESC LIMIT 1)
+               FROM podcasts ORDER BY rowid"""
+        ) { Triple(it.text(0), it.text(1), it.text(2)) }
+        return rows.mapNotNull { (feed, title, preview) ->
+            if (feed == null || title == null) null
+            else FollowedPodcast(title, feed, listOfNotNull(preview?.let(Episode::fromJson)))
+        }
+    }
+
+    private fun insertPodcast(podcast: FollowedPodcast) {
+        db.execute("INSERT OR IGNORE INTO podcasts VALUES(?,?)", listOf(podcast.url, podcast.title))
+        merge(podcast.episodes, podcast.url, System.currentTimeMillis())
+    }
+
+    @Synchronized
+    fun setFollowed(followed: Boolean, podcast: FollowedPodcast, validators: FeedValidators = FeedValidators()): List<FollowedPodcast> =
+        db.transaction {
+            if (followed) {
+                insertPodcast(podcast)
+                store(validators, podcast.url)
+            } else {
+                db.execute("DELETE FROM podcasts WHERE feed=?", listOf(podcast.url))
+            }
+            podcasts()
+        }
+
+    // RSS-feeds zijn begrensd; opzoeken via de index voorkomt dat het hele archief gelezen wordt.
+    private fun merge(items: List<Episode>, feed: String, now: Long): Int {
+        var count = 0
+        for (original in items) {
+            var match = db.query("SELECT rowid,payload FROM episodes WHERE feed=? AND audio=?", listOf(feed, original.url)) {
+                it.long(0) to it.text(1)
+            }.firstOrNull()
+            if (match == null && original.guid != null) {
+                match = db.query("SELECT rowid,payload FROM episodes WHERE feed=? AND guid=? LIMIT 1", listOf(feed, original.guid)) {
+                    it.long(0) to it.text(1)
+                }.firstOrNull()
+            }
+            val previous = match?.second?.let(Episode::fromJson)
+            val item = original.copy(firstSeen = previous?.firstSeen ?: original.firstSeen ?: now, feedURL = feed)
+            if (item == previous) continue
+            val expires = seconds(expiry(item.published ?: item.firstSeen ?: now))
+            val published = seconds(item.published)
+            val payload = item.toJson()
+            // iOS: INSERT … ON CONFLICT(rowid) DO UPDATE. Hier: bijwerken als de rij er al is, anders toevoegen.
+            if (match != null) {
+                db.execute(
+                    "UPDATE episodes SET audio=?,guid=?,published=?,expires=?,payload=? WHERE rowid=?",
+                    listOf(item.url, item.guid, published, expires, payload, match.first.toString()),
+                )
+            } else {
+                db.execute(
+                    "INSERT INTO episodes(feed,audio,guid,published,expires,payload) VALUES(?,?,?,?,?,?)",
+                    listOf(feed, item.url, item.guid, published, expires, payload),
+                )
+            }
+            count += 1
+        }
+        return count
+    }
+
+    @Synchronized
+    fun validators(): Map<String, FeedValidators> =
+        db.query("SELECT feed,etag,modified FROM validators") { row ->
+            row.text(0)?.let { it to FeedValidators(row.text(1), row.text(2)) }
+        }.filterNotNull().toMap()
+
+    private fun store(headers: FeedValidators, feed: String) {
+        if (headers == FeedValidators()) {
+            db.execute("DELETE FROM validators WHERE feed=?", listOf(feed))
+        } else {
+            // iOS: INSERT … ON CONFLICT(feed) DO UPDATE … WHERE er iets veranderde.
+            db.execute("INSERT OR IGNORE INTO validators VALUES(?,?,?)", listOf(feed, headers.etag, headers.modified))
+            db.execute(
+                "UPDATE validators SET etag=?,modified=? WHERE feed=? AND (etag IS NOT ? OR modified IS NOT ?)",
+                listOf(headers.etag, headers.modified, feed, headers.etag, headers.modified),
+            )
+        }
+    }
+
+    /** Slaat een groepje ververste feeds op. Alleen feeds die nog gevolgd worden. Geeft het aantal gewijzigde afleveringen. */
+    @Synchronized
+    fun apply(batches: List<Pair<String, FeedContent>>, now: Long = System.currentTimeMillis()): Int =
+        db.transaction {
+            var count = 0
+            for ((url, content) in batches) {
+                val followed = db.query("SELECT 1 FROM podcasts WHERE feed=?", listOf(url)) { true }.isNotEmpty()
+                if (followed) {
+                    count += merge(content.episodes, url, now)
+                    store(content.validators, url)
+                }
+            }
+            count
+        }
+
+    @Synchronized
+    fun episodes(feed: String, after: Episode? = null, limit: Int = 51): List<Episode> {
+        var sql = "SELECT payload FROM episodes WHERE feed=?"
+        val values = mutableListOf(feed)
+        if (after != null) {
+            sql += " AND (published,audio)<(?,?)"
+            values += listOf(seconds(after.published), after.url)
+        }
+        sql += " ORDER BY published DESC,audio DESC LIMIT ?"
+        return decoded(sql, values + limit.toString())
+    }
+
+    /** "Recent Episodes": niet verlopen of al beluisterd, per audiolink één keer, nieuwste eerst. */
+    @Synchronized
+    fun recent(now: Long, limit: Int, after: Episode? = null): List<Episode> {
+        val seek = if (after == null) "" else "AND (-episodes.published,episodes.audio) > (CAST(? AS REAL),?)"
+        val time = number(now / 1000.0)
+        // Begrensde indexproeven in plaats van tellen. Bij een vol archief kan de
+        // chronologische index stoppen zodra de pagina vol is.
+        val sparse = db.query(
+            """SELECT EXISTS(SELECT 1 FROM episodes WHERE expires>? LIMIT 1 OFFSET 255)
+                OR EXISTS(SELECT 1 FROM history WHERE heard=1 LIMIT 1 OFFSET 255)""",
+            listOf(time),
+        ) { it.long(0) }.firstOrNull() == 0L
+        val candidates = if (sparse) """
+            episodes.audio IN (
+                SELECT audio FROM episodes WHERE expires>?
+                UNION ALL SELECT audio FROM history WHERE heard=1)
+            AND
+            """ else ""
+        val sql = """
+            SELECT episodes.payload FROM episodes
+            LEFT JOIN history ON history.audio=episodes.audio
+            WHERE $candidates (episodes.expires>? OR history.heard=1) $seek
+            AND episodes.rowid=(SELECT e.rowid FROM episodes e WHERE e.audio=episodes.audio
+                AND (e.expires>? OR history.heard=1) ORDER BY e.published DESC,e.feed LIMIT 1)
+            ORDER BY -episodes.published,episodes.audio,episodes.feed LIMIT ?
+            """
+        val values = if (sparse) mutableListOf(time, time) else mutableListOf(time)
+        if (after != null) {
+            values += listOf(number(-(after.published?.let { it / 1000.0 } ?: DISTANT_PAST)), after.url)
+        }
+        return decoded(sql, values + listOf(time, limit.toString()))
+    }
+
+    private fun decoded(sql: String, args: List<String>): List<Episode> =
+        db.query(sql, args) { it.text(0) }.filterNotNull().map(Episode::fromJson)
+}

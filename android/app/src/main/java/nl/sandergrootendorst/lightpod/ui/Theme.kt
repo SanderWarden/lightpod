@@ -12,6 +12,9 @@ val Teal = Color(0xFF40C8E0)
 // De donkergroene kaartkleur uit ContentView.swift: Color(red: 0.045, green: 0.20, blue: 0.19).
 val CardGreen = Color(0xFF0B3330)
 
+// Apple's .secondary voor tekst in de donkere stand: wit met 60% dekking.
+val Secondary = Color.White.copy(alpha = 0.6f)
+
 private val colors = darkColorScheme(
     primary = Mint,
     onPrimary = Color.Black,

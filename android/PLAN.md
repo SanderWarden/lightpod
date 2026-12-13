@@ -105,12 +105,14 @@ Voor Android geldt hetzelfde.
 | MPRemoteCommandCenter / Now Playing | Media3 `MediaSessionService` (melding, vergrendelscherm, koptelefoonknoppen) |
 | SQLite3, rechtstreeks | Androids ingebouwde SQLite, rechtstreeks, met dezelfde tabellen en queries |
 | URLSession | `HttpURLConnection` (ingebouwd) |
-| XMLParser | `XmlPullParser` (ingebouwd) |
+| XMLParser | SAX-parser (`javax.xml.parsers`, ingebouwd; werkt net als XMLParser element voor element) |
 | CryptoKit SHA256 | `MessageDigest` (ingebouwd) |
 | ImageIO-miniatuur | `BitmapFactory` (ingebouwd) |
 | UserDefaults | `SharedPreferences` (ingebouwd) |
 
-De enige externe bibliotheken zijn AndroidX/Compose en Media3, allebei van Google. Room, OkHttp, Coil, Hilt, Firebase en analytics gebruiken we niet. Dat sluit aan bij de iOS-versie, die ook niets van buiten gebruikt.
+De enige externe bibliotheken zijn AndroidX/Compose en Media3, allebei van Google. (Kotlin-coroutines, voor werk op de achtergrond, zitten al in Compose en worden alleen bij naam genoemd.) Room, OkHttp, Coil, Hilt, Firebase en analytics gebruiken we niet. Dat sluit aan bij de iOS-versie, die ook niets van buiten gebruikt.
+
+Alleen de unittests gebruiken drie hulpmiddelen die niet in de app komen: JUnit, een gewone SQLite (`sqlite-jdbc`) en `org.json`. De tests draaien op de bouw-pc, waar Androids eigen SQLite en JSON ontbreken.
 
 **Waarom niet Expo/React Native?**
 
@@ -185,27 +187,41 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
 - In de cloudomgeving van Claude lukt bouwen niet, omdat de downloadserver van de Android SDK (`dl.google.com`) daar geblokkeerd is.
 - **Klaar als:** de APK installeert en een leeg donker scherm met drie tabbladen toont.
 
-### Fase 1: gegevenslaag (nog zonder schermen)
+We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan afspelen, dan alle schermen). Nu bouwen we per stuk dat op de telefoon te proberen is: eerst zoeken en volgen, dan afspelen.
 
-- `Catalog.kt`: de zoekfunctie van Apple, een RSS-lezer met precies dezelfde regels als iOS, en de hoesjes.
-- `EpisodeArchive.kt`: dezelfde tabellen en queries als iOS, met de UPSERT-omzetting.
-- Unittests met verzonnen RSS-feeds, zonder echte data. Ze testen:
-  - de grens van 150 afleveringen;
-  - dubbele audiolinks en herkenning op `guid`;
-  - datums en het 304-antwoord;
-  - de verloopdatum van één maand;
-  - de paginering en de recente lijst.
-- **Klaar als:** de tests in GitHub Actions slagen.
+### Fase 1: zoeken en volgen
+
+- `Catalog.kt`: zoeken via Apple (land NL, hooguit 25 resultaten, alleen met feed) en de RSS-lezer met precies de regels van iOS.
+- `EpisodeArchive.kt`: dezelfde tabellen en queries als iOS, met de UPSERT-omzetting. Volgen overleeft een herstart.
+- `Library.kt`: volgen/ontvolgen en de verversknop (alleen op verzoek, 3 tegelijk, 1 per server, `If-None-Match`/`If-Modified-Since`, opslaan per 5).
+- Schermen:
+  - Podcasts: zoekveld (naam of RSS-link), zoekresultaten, de podcastpagina met Follow/Unfollow en de afleveringen (50 tegelijk voor gevolgde podcasts), de lijst Following en de lege staat;
+  - Episodes: Recent Episodes (50 per pagina, Show More Episodes), de verversknop en de lege staat met "Add podcasts".
+- Afleveringsregels tonen alleen tekst: titel met podcastnaam (Episodes) of datum (podcastpagina).
+- Nog niet: afspelen, de nu-spelend-kaart, de knoppen voor playlist en downloaden, Downloads, hoesjes.
+- Unittests met verzonnen feeds en zoekresultaten. Ze testen:
+  - de grens van 150 afleveringen, dubbele audiolinks, herkenning op `guid`;
+  - datums, hoesje-links, het 304-antwoord;
+  - de verloopdatum van één maand, beluisterd blijft staan;
+  - de paginering en de recente lijst;
+  - volgen na een herstart, en het verversen (3 tegelijk, 1 per server, groepjes van 5, stoppen).
+- De GitHub-workflow draait eerst de unittests en bouwt daarna de test-APK.
+- **Klaar als** op de telefoon:
+  - zoeken op naam resultaten geeft, en een geplakte RSS-link de podcast opent;
+  - volgen werkt en de podcast na het wegvegen en opnieuw openen van de app nog onder Following staat;
+  - de afleveringen onder Episodes staan, met Show More bij meer dan 50;
+  - de verversknop nieuwe afleveringen ophaalt en tijdens het verversen een stopknop is;
+  - de terugknop van Android werkt zoals in hoofdstuk 3.
 
 ### Fase 2: afspelen
 
 - `PlaybackService` (Media3) en `Playback.kt` regelen:
   - kiezen, afspelen/pauze en 15 seconden terug;
-  - de positie onthouden en herstellen;
+  - de positie onthouden en herstellen (de twee overige UPSERT-queries: positie en beluisterd);
   - "beluisterd" markeren en de laatste aflevering onthouden;
-  - automatisch verder in de playlist;
-  - een gedownloade aflevering of een stream afspelen;
+  - een stream afspelen;
   - foutmeldingen.
+- De kaart met wat er nu speelt, en tikken op een afleveringsregel.
 - **Klaar als** dit op de telefoon werkt:
   - 30 minuten luisteren met het scherm uit;
   - pauze en verder via een Bluetooth-knop;
@@ -213,21 +229,17 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
   - koptelefoon eruit betekent pauze;
   - na het wegvegen en weer openen van de app staat hij op dezelfde plek.
 
-### Fase 3: schermen
+### Fase 3: playlist en afwerking van de schermen
 
-- De drie tabbladen met:
-  - de kaart van wat er nu speelt;
-  - Recent met Show More, en Downloads;
-  - Podcasts: zoeken, RSS, volgen, de podcastpagina en de schakelaar;
-  - de Playlist;
-  - foutteksten, het donkere thema, de kleuren en het icoon.
-- De teksten komen in `strings.xml`, in het Engels en met dezelfde zinnen als iOS, zodat vertalen later makkelijk is.
+- De Playlist, met automatisch verder in de playlist, en de knop + / ✓ / – in elke afleveringsregel.
+- Foutteksten, het donkere thema, de kleuren en het icoon.
+- De teksten staan in `strings.xml`, in het Engels en met dezelfde zinnen als iOS, zodat vertalen later makkelijk is.
 - Toegankelijkheid: dezelfde knoplabels als op iOS (voor TalkBack) en knoppen van minstens 48 dp.
-- **Klaar als:** alles uit hoofdstuk 1 op de telefoon werkt.
+- **Klaar als:** alles uit hoofdstuk 1 behalve downloads en hoesjes op de telefoon werkt.
 
 ### Fase 4: downloads en hoesjes
 
-- Downloaden en verwijderen, "Downloaded (n)", de cache voor hoesjes en het uitsluiten van back-ups.
+- Downloaden en verwijderen, de lijst Downloads op Episodes, een gedownloade aflevering afspelen, "Downloaded (n)", de cache voor hoesjes en het uitsluiten van back-ups.
 - **Klaar als:**
   - een download in vliegtuigmodus afspeelt;
   - verwijderen het bestand echt weghaalt.
