@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld min remaining" : {
+
+    },
     "Add podcasts" : {
 
     },
@@ -55,6 +58,9 @@
     "Following" : {
 
     },
+    "Forward 15 seconds" : {
+
+    },
     "Loading library…" : {
 
     },
@@ -68,6 +74,9 @@
 
     },
     "Pauses this episode." : {
+
+    },
+    "Playback position" : {
 
     },
     "Playlist" : {

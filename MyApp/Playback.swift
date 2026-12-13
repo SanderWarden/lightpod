@@ -12,6 +12,21 @@ import Observation
     private let player = AVPlayer()
     private(set) var historyVersion = 0
     private var lastMarked: URL?
+    private(set) var remainingMinutes: Int?
+    private(set) var durationSeconds: Double?
+    private(set) var elapsedSeconds = 0.0
+    private var isVisible = false
+    private static let checkpointInterval = 300.0
+
+    func scrub(to seconds: Double) {
+        guard restored, let durationSeconds, seconds.isFinite else { return }
+        seek(min(durationSeconds, max(0, seconds)))
+    }
+
+    var canScrub: Bool { restored && durationSeconds != nil }
+
+    @ObservationIgnored private var timeObserver: Any?
+    private var durationObservation: NSKeyValueObservation?
     private var playingObservation: NSKeyValueObservation?
     private var status: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
@@ -55,6 +70,8 @@ import Observation
         command(center.pauseCommand) { $0.pause() }
         command(center.togglePlayPauseCommand) { $0.toggle() }
         center.skipBackwardCommand.preferredIntervals = [15]
+        center.skipForwardCommand.preferredIntervals = [15]
+        command(center.skipForwardCommand) { $0.forward() }
         command(center.skipBackwardCommand) { $0.rewind() }
         observe(AVPlayerItem.didPlayToEndTimeNotification) { model, note in
             guard note.object as? AVPlayerItem === model.player.currentItem else { return }
@@ -163,6 +180,9 @@ import Observation
     }
 
     private func unload() {
+        durationObservation = nil
+        remainingMinutes = nil
+        durationSeconds = nil
         status = nil
         restored = false
         player.replaceCurrentItem(with: nil)
@@ -173,6 +193,7 @@ import Observation
     func play() {
         guard let episode, !active else { return }
         active = true
+        configureTimeObserver()
         startupTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard let self, self.active, self.player.timeControlStatus != .playing else { return }
@@ -215,6 +236,9 @@ import Observation
             let item = AVPlayerItem(url: url)
             item.canUseNetworkResourcesForLiveStreamingWhilePaused = false
             player.replaceCurrentItem(with: item)
+            durationObservation = item.observe(\.duration, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in self?.updateRemaining() }
+            }
             status = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 Task { @MainActor [weak self] in
                     guard let self, self.player.currentItem === item else { return }
@@ -224,6 +248,8 @@ import Observation
                         if self.offset > 0 { _ = await self.player.seek(to: position) }
                         guard self.player.currentItem === item else { return }
                         self.restored = true
+                        self.configureTimeObserver()
+                        self.updateRemaining()
                         if self.active && self.sessionReady { self.player.play() }
                         self.updateNowPlaying()
                     }
@@ -245,6 +271,8 @@ import Observation
         active = false
         sessionReady = false
         player.pause()
+        configureTimeObserver()
+        updateRemaining()
         save()
         if cancellingStart { unload() }
         updateNowPlaying()
@@ -283,11 +311,69 @@ import Observation
         }
     }
 
+    func setVisible(_ visible: Bool) {
+        guard visible != isVisible else { return }
+        isVisible = visible
+        if visible { updateRemaining() } else { save() }
+        configureTimeObserver()
+    }
+
+    private func configureTimeObserver() {
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+        guard active, restored else { return }
+        if isVisible {
+            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 1), queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.active, self.restored, self.isVisible else { return }
+                    let seconds = self.player.currentTime().seconds
+                    guard seconds.isFinite else { return }
+                    self.updateRemaining(position: seconds)
+                    if seconds - self.offset >= Self.checkpointInterval { self.save() }
+                }
+            }
+        } else {
+            // A media-time boundary stays idle while playback is stalled.
+            let boundary = CMTime(seconds: offset + Self.checkpointInterval, preferredTimescale: 600)
+            timeObserver = player.addBoundaryTimeObserver(forTimes: [NSValue(time: boundary)], queue: .main) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.active, self.restored, !self.isVisible else { return }
+                    self.save()
+                    self.configureTimeObserver()
+                }
+            }
+        }
+    }
+
+    private func updateRemaining(position: Double? = nil) {
+        guard let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0 else {
+            remainingMinutes = nil
+            durationSeconds = nil
+            return
+        }
+        if durationSeconds != duration { durationSeconds = duration }
+        let seconds = position ?? (restored ? player.currentTime().seconds : offset)
+        guard seconds.isFinite else { return }
+        elapsedSeconds = max(0, seconds.rounded(.down))
+        remainingMinutes = Int(exactly: ceil(max(0, duration - seconds) / 60))
+    }
+
+    func forward() {
+        let current = restored ? player.currentTime().seconds : offset
+        guard current.isFinite else { return }
+        let duration = player.currentItem?.duration.seconds
+        seek(min(current + 15, duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? current + 15))
+    }
+
     func rewind() { seek(max(0, (restored ? player.currentTime().seconds : offset) - 15)) }
 
     private func seek(_ seconds: Double) {
         offset = seconds
+        updateRemaining(position: seconds)
         storeOffset()
+        if !isVisible { configureTimeObserver() }
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
         updateNowPlaying()
     }

@@ -43,6 +43,41 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let episode = playback.episode {
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(episode.show).font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Text(episode.title).font(.subheadline.bold()).lineLimit(2)
+                            playbackStatus
+                        }
+                        .accessibilityElement(children: .combine)
+                        Spacer(minLength: 4)
+                        forwardButton
+                        Button { playback.toggle() } label: {
+                            Image(systemName: playback.active ? "pause.fill" : "play.fill")
+                                .foregroundStyle(.black)
+                                .frame(width: 44, height: 44)
+                                .background(.mint, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
+                    }
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    PlaybackBar(playback: playback)
+                        .id(episode.id)
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, 20)
+                }
+                .frame(maxWidth: .infinity)
+                .background(Color(red: 0.045, green: 0.20, blue: 0.19))
+            }
+        }
         .task { await library.loadIfNeeded() }
         .task(id: DownloadQuery(downloads: library.downloadsVersion, history: playback.historyVersion, date: listDate)) {
             do {
@@ -51,9 +86,29 @@ struct ContentView: View {
                 visibleDownloads = found
             } catch { if !Task.isCancelled { library.message = error.localizedDescription } }
         }
-        .onChange(of: phase) { _, value in
-            if value == .active { listDate = .now } else { playback.save() }
+        .onChange(of: phase, initial: true) { _, value in
+            playback.setVisible(value == .active)
+            if value == .active { listDate = .now }
         }
+    }
+
+    @ViewBuilder private var playbackStatus: some View {
+        if playback.showsStarting {
+            Text("Starting…").font(.caption)
+        } else if let minutes = playback.remainingMinutes {
+            Text("\(minutes) min remaining").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var forwardButton: some View {
+        Button { playback.forward() } label: {
+            Image(systemName: "goforward.15")
+                .frame(width: 44, height: 44)
+                .background(.white.opacity(0.13), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Forward 15 seconds")
+        .help("Forward 15 seconds")
     }
 
     private func tabButton(_ title: LocalizedStringKey, value: Destination) -> some View {
@@ -113,7 +168,7 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(episode.show).font(.subheadline).foregroundStyle(.white.opacity(0.8))
                                 Text(episode.title).font(.headline)
-                                if playback.showsStarting { Text("Starting…").font(.caption) }
+                                playbackStatus
                                 HStack(spacing: 8) {
                                     Button { playback.toggle() } label: {
                                         Image(systemName: playback.active ? "pause.fill" : "play.fill")
@@ -130,9 +185,13 @@ struct ContentView: View {
                                     }
                                     .accessibilityLabel("Back 15 seconds")
                                     .help("Back 15 seconds")
+                                    forwardButton
                                 }
                                 .buttonStyle(.plain)
                                 .padding(.top, 4)
+                                if destination == .episodes {
+                                    PlaybackBar(playback: playback).id(episode.id)
+                                }
                             }
                         } else {
                             PodcastThumbnail(file: nil)
@@ -685,5 +744,48 @@ private struct CatalogView: View {
             }
             if !Task.isCancelled { loading = false }
         }
+    }
+}
+
+private struct PlaybackBar: View {
+    let playback: Playback
+    @State private var draft: Double?
+
+    var body: some View {
+        if let duration = playback.durationSeconds {
+            let position = min(draft ?? playback.elapsedSeconds, duration)
+            VStack(spacing: 0) {
+                Slider(value: Binding(get: { position }, set: { draft = $0 }),
+                       in: 0...duration) { editing in
+                    if !editing, let draft {
+                        playback.scrub(to: draft)
+                        self.draft = nil
+                    }
+                }
+                .disabled(!playback.canScrub)
+                .accessibilityLabel("Playback position")
+                .accessibilityValue(timestamp(position))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: playback.scrub(to: position + 15)
+                    case .decrement: playback.scrub(to: position - 15)
+                    @unknown default: break
+                    }
+                }
+                HStack {
+                    Text(timestamp(position))
+                    Spacer()
+                    Text(timestamp(duration))
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            }
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func timestamp(_ seconds: Double) -> String {
+        Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
     }
 }
