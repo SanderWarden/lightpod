@@ -265,7 +265,9 @@ Een fase is klaar als het bouwen en de tests lukken en de lijst onder "Klaar als
 
 ### Nog open
 
-1. **Pakketnaam (`applicationId`).** Die kan na publicatie niet meer veranderen. Voorstel: `nl.lightpod`, omdat het domein lightpod.nl van Sander is. Dit moet vóór fase 0 vastliggen.
+1. **Pakketnaam (`applicationId`).** Die kan na de eerste publicatie in Google Play niet meer veranderen. Tot die tijd kan het wel.
+   - Voorstel: `nl.sandergrootendorst.lightpod`. Dat is dezelfde naam als de iOS-app (`PRODUCT_BUNDLE_IDENTIFIER`), dus beide apps heten intern hetzelfde.
+   - Alternatief: het kortere `nl.lightpod`, op basis van het domein lightpod.nl.
 2. **Wat voor Play-account het is.**
    - Een organisatie-account, of een persoonlijk account van vóór 13 november 2023: geen extra eis.
    - Een persoonlijk account van daarna: Google eist eerst een gesloten test met minstens 12 testers, 14 dagen lang (fase 6).
