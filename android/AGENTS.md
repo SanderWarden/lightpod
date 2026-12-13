@@ -6,11 +6,11 @@ Leg wijzigingen uit in begrijpelijk Nederlands, zonder vakjargon.
 ## Uitgangspunten
 
 - Het gedrag is gelijk aan de iOS-app. Voeg geen functies toe en laat er geen weg zonder overleg met Sander. Iets mag alleen anders als Android dat vereist (PLAN.md, hoofdstuk 3).
+- Ontbreekt iets in de iOS-app, dan is dat niet vanzelf een bewuste keuze. Noem iets alleen "bewust niet" als Sander dat zelf zegt of schrijft. Twijfel je, vraag het dan. Wat er nog komt en wat nog niet bevestigd is, staat in PLAN.md, hoofdstuk 1.
 - Verander geen iOS-bestanden en geen gedeelde bestanden (`PRIVACY.md`, `AppStore/`, `.gitignore` in de root) zonder dat Sander erom vraagt.
 - Batterij gaat boven alles:
   - geen achtergrondtaken buiten het afspelen;
   - geen automatisch verversen of downloaden;
-  - geen lopende tijdbalk in de app;
   - geen wakelock tijdens pauze.
 - Alleen AndroidX/Compose en Media3. Een andere bibliotheek komt er alleen bij met een concrete reden en na akkoord.
 - Geen analytics, tracking, advertenties of account.

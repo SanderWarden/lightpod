@@ -57,9 +57,9 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 - Pauzeer je terwijl een aflevering nog aan het starten is, dan stopt het laden helemaal.
 - Lukt het niet om de opgeslagen positie te lezen, dan meldt de app "Couldn’t restore your listening position." en begint hij vooraan.
 - Een gedownloade aflevering speelt van het toestel; de rest wordt gestreamd.
-- Op het vergrendelscherm en met de koptelefoonknoppen werken afspelen, pauze, afspelen/pauze en 15 seconden terug. Meer niet: geen vooruitspoelen en geen snelheid.
+- Op het vergrendelscherm en met de koptelefoonknoppen werken afspelen, pauze, afspelen/pauze en 15 seconden terug. Vooruitspoelen en snelheid zitten er nog niet in (zie "Komt nog" en "Nog niet bevestigd" hieronder).
 - Een telefoongesprek of ander geluid pauzeert de aflevering. Daarna speelt hij verder als het systeem dat aangeeft. Haal je de koptelefoon eruit, dan pauzeert hij.
-- De app zelf heeft **geen lopende tijdbalk**: zo hoeft het scherm niet steeds opnieuw getekend te worden.
+- De app heeft nog **geen afspeelbalk** en toont niet hoeveel tijd er over is. Dat is geen bewuste keuze: Sander wil een afspeelbalk, en waarschijnlijk ook de resterende tijd (zie "Komt nog" hieronder).
 - Na een herstart weet de app nog welke aflevering je het laatst koos.
 
 ### Onder de motorkap
@@ -83,16 +83,39 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 - **Taal**: alleen Engels.
 - Geen account, geen analytics, geen advertenties.
 
-### Bewust níet
+### Wat Sander zelf heeft vastgelegd
 
-Sanders regel is: "alleen functies die batterij besparen". Daarom zitten deze dingen er niet in:
+In de winkeltekst (`AppStore/en-US/description.txt`) schrijft Sander:
 
-- automatisch verversen of downloaden;
-- meldingen bij nieuwe afleveringen;
-- afspeelsnelheid, vooruitspoelen en hoofdstukken;
-- synchronisatie en een account.
+> "I only add new features if they save battery. If it uses more power, I leave it out."
+
+In de winkeltekst en het privacybeleid (`PRIVACY.md`) staat verder:
+
+- Je bepaalt zelf wanneer de app naar nieuwe afleveringen zoekt en welke afleveringen je downloadt. Er is dus geen automatisch verversen of downloaden, en daardoor ook geen melding bij nieuwe afleveringen.
+- Je kunt luisteren zonder account.
+- Geen analytics, advertenties of trackers.
 
 Voor Android geldt hetzelfde.
+
+### Komt nog (Sander, 13 december 2026)
+
+Deze dingen ontbreken in de iOS-app, maar niet met opzet. Sander wil ze wel:
+
+- **een afspeelbalk**: "Ja, die komt wel, ik stoorde me er al aan";
+- **een knop voor 15 seconden vooruit**: "Ja, wil ik allemaal";
+- **de resterende tijd**, bijvoorbeeld "51 min remaining". Sanders "wil ik allemaal" lijkt dit mee te nemen, maar hij heeft het niet apart bevestigd. Vraag het na, en spreek af hoe het eruitziet.
+
+Ze komen eerst in de iOS-app en daarna op dezelfde manier in Android (hoofdstuk 6). Ook waar de vooruitknop komt (in de app, op het vergrendelscherm, in de melding) volgt de iOS-versie.
+
+### Nog niet bevestigd
+
+Een functie die in de iOS-app ontbreekt, is niet vanzelf een bewuste keuze. Van deze dingen weten we niet of Sander ze wil:
+
+- afspeelsnelheid;
+- hoofdstukken;
+- synchronisatie tussen apparaten.
+
+Bouw ze niet zonder overleg, maar noem ze ook geen bewuste keuze. Vraag het Sander (hoofdstuk 5).
 
 ## 2. Technische keuze
 
@@ -146,7 +169,7 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
 
 1. **Een melding tijdens het afspelen.**
    - Android staat achtergrondaudio alleen toe met een zichtbare mediamelding (een foreground service van het type `mediaPlayback`).
-   - In die melding komen alleen afspelen/pauze en 15 seconden terug.
+   - In die melding komen dezelfde knoppen als op het vergrendelscherm van iOS. Nu zijn dat afspelen/pauze en 15 seconden terug.
    - Mediameldingen hebben op Android 13+ geen toestemmingsvraag nodig.
    - Bij pauze mag je de melding wegvegen, en dan stopt de dienst.
 2. **De telefoon wakker houden met het scherm uit.**
@@ -222,6 +245,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - een stream afspelen;
   - foutmeldingen.
 - De kaart met wat er nu speelt, en tikken op een afleveringsregel.
+- Heeft de iOS-app op dat moment al de afspeelbalk, 15 seconden vooruit of de resterende tijd (hoofdstuk 1, "Komt nog"), dan horen die ook in deze fase. Anders komen ze later, via `android/IOS-SYNC.md`.
 - **Klaar als** dit op de telefoon werkt:
   - 30 minuten luisteren met het scherm uit;
   - pauze en verder via een Bluetooth-knop;
@@ -275,6 +299,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 - **Code:** iOS en Android staan in deze repository.
 - **Pakketnaam (`applicationId`):** `nl.sandergrootendorst.lightpod`, net als de iOS-app (`PRODUCT_BUNDLE_IDENTIFIER`). Na de eerste publicatie in Google Play kan die niet meer veranderen.
 - **Logo:** `android/lightpod.svg` is de bron van het Android-icoon.
+- **Afspeelbalk en 15 seconden vooruit:** komen er, eerst in iOS (hoofdstuk 1, "Komt nog").
 
 ### Nog open
 
@@ -282,6 +307,8 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
    - Een organisatie-account, of een persoonlijk account van vóór 13 november 2023: geen extra eis.
    - Een persoonlijk account van daarna: Google eist eerst een gesloten test met minstens 12 testers, 14 dagen lang (fase 6).
 2. **Licentie** voor de repository, en een afspraak over het gebruik van de Android-code.
+3. **De resterende tijd:** komt die er, en hoe ziet hij eruit?
+4. **Afspeelsnelheid, hoofdstukken en synchronisatie:** wil Sander die wel of niet (hoofdstuk 1, "Nog niet bevestigd")?
 
 ## 6. Gelijk blijven met iOS
 
