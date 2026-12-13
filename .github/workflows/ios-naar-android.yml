@@ -1,0 +1,227 @@
+# Zet nieuwe iOS-commits op main automatisch over naar de Android-versie (map android/).
+#
+# Komt er iets op main dat niet in android/ of .github/ zit, dan kijkt deze workflow welke
+# iOS-commits nog niet in Android zitten (de "iOS-stand" in android/PLAN.md, hoofdstuk 6).
+# Claude bouwt die na op een nieuwe tak android-ios-<commit> en draait de unittests en de bouw.
+# Daarna opent de workflow een pull request bovenop de bovenste open Android-PR.
+# Mergen blijft mensenwerk.
+#
+# Eenmalig instellen, door iemand met beheerrechten op de repository:
+# 1. Settings > Secrets and variables > Actions > New repository secret, één van beide:
+#    - ANTHROPIC_API_KEY: een sleutel van console.anthropic.com (betalen per gebruik);
+#    - CLAUDE_CODE_OAUTH_TOKEN: te maken met `claude setup-token` (gaat van een Claude-abonnement af).
+# 2. Settings > Actions > General > Workflow permissions:
+#    "Allow GitHub Actions to create and approve pull requests" aanzetten.
+#
+# Handmatig starten kan via Actions > iOS naar Android > Run workflow.
+name: iOS naar Android
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "android/**"
+      - ".github/**"
+      - "AppStore/**"
+      - "PRIVACY.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write # de nieuwe tak pushen
+  pull-requests: write # de pull request openen
+  actions: write # de Android-bouw (android.yml) op de nieuwe tak starten
+  id-token: write # gebruikt claude-code-action bij het aanmelden
+
+# Nooit twee tegelijk: een tweede push wacht tot de eerste klaar is.
+concurrency:
+  group: ios-naar-android
+  cancel-in-progress: false
+
+jobs:
+  overzetten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      # actions/checkout werkt niet met deze SHA-256-repository (zie android.yml); gewone git clone wel.
+      - name: Code ophalen
+        run: |
+          git clone --filter=blob:none "https://github.com/$REPO.git" .
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+
+      - name: Nieuwe iOS-commits zoeken
+        id: check
+        run: |
+          set -euo pipefail
+
+          # Bovenste Android-tak: een open PR van een android-*-tak waar geen andere open PR op voortbouwt.
+          # Is er geen open Android-PR meer, dan is dat main.
+          # shellcheck disable=SC2016 # $bases hoort bij jq
+          top=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '
+            [.[].base.ref] as $bases
+            | [ .[]
+                | select((.head.repo.full_name // "") == env.REPO)
+                | select(.head.ref | startswith("android-"))
+                | select(.head.ref as $h | ($bases | index($h)) == null) ]
+            | sort_by(.updated_at) | last | .head.ref // "main"')
+          echo "Bovenste Android-tak: $top"
+
+          # shellcheck disable=SC2016 # de backticks horen bij sed
+          stand=$(git show "origin/$top:android/PLAN.md" \
+            | sed -n 's/.*iOS-stand `\([0-9a-f]\{7,\}\)`.*/\1/p' | head -n 1)
+          if [ -z "$stand" ]; then
+            echo "::error::Geen iOS-stand gevonden in android/PLAN.md op $top."
+            exit 1
+          fi
+          echo "Laatst overgezette iOS-commit: $stand"
+
+          paden=(-- . ':(exclude)android' ':(exclude).github')
+          commits=$(git log --reverse --format='%h %s' "$stand..origin/main" "${paden[@]}")
+          if [ -z "$commits" ]; then
+            echo "Geen nieuwe iOS-commits sinds $stand."
+            echo "werk=nee" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Nieuwe iOS-commits:"
+          echo "$commits"
+
+          nieuwste=$(git log -1 --format=%H "$stand..origin/main" "${paden[@]}")
+          nieuwste=${nieuwste:0:7}
+          branch="android-ios-$nieuwste"
+          if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            echo "::notice::De tak $branch bestaat al; daar wordt al aan gewerkt."
+            echo "werk=nee" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          {
+            echo "werk=ja"
+            echo "top=$top"
+            echo "stand=$stand"
+            echo "nieuwste=$nieuwste"
+            echo "branch=$branch"
+            echo "commits<<EINDE_COMMITS"
+            echo "$commits"
+            echo "EINDE_COMMITS"
+          } >> "$GITHUB_OUTPUT"
+
+      # Meteen pushen, zodat de uurcontrole van Claude (en een volgende run) dit niet dubbel doet.
+      - name: Tak claimen
+        if: steps.check.outputs.werk == 'ja'
+        env:
+          TOP: ${{ steps.check.outputs.top }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+        run: |
+          git switch -c "$BRANCH" "origin/$TOP"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" push origin "HEAD:refs/heads/$BRANCH"
+
+      - uses: actions/setup-java@v5
+        if: steps.check.outputs.werk == 'ja'
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      # Eerst kijken of de bestaande Android-code groen is; dat warmt meteen Gradle op voor Claude.
+      - name: Bestaande Android-code bouwen en testen
+        if: steps.check.outputs.werk == 'ja'
+        working-directory: android
+        run: ./gradlew testDebugUnitTest assembleDebug
+
+      - name: Claude zet de iOS-wijzigingen over
+        if: steps.check.outputs.werk == 'ja'
+        uses: anthropics/claude-code-action@v1
+        env:
+          BASH_DEFAULT_TIMEOUT_MS: "600000"
+          BASH_MAX_TIMEOUT_MS: "1200000"
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          claude_args: >-
+            --model claude-opus-5-5
+            --max-turns 150
+            --add-dir ${{ runner.temp }}
+            --allowedTools "Read,Write,Edit,Glob,Grep,Bash(git show:*),Bash(git log:*),Bash(git diff:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*),Bash(git mv:*),Bash(git rm:*),Bash(android/gradlew:*),Bash(./android/gradlew:*),Bash(ls:*)"
+          prompt: |
+            Je draait in GitHub Actions in de repository ${{ github.repository }}. Sander heeft iOS-wijzigingen naar main gepusht. Bouw die na in de Android-versie (map android/).
+
+            Situatie
+            - Je staat op de tak ${{ steps.check.outputs.branch }}, gemaakt vanaf ${{ steps.check.outputs.top }}. Commit daarop. Wissel niet van tak en push niet: dat doet de workflow, die daarna ook de pull request opent.
+            - Laatst overgezette iOS-commit: ${{ steps.check.outputs.stand }}.
+            - Nieuwe iOS-commits, van oud naar nieuw:
+            ${{ steps.check.outputs.commits }}
+
+            Werkwijze
+            1. Lees android/AGENTS.md en android/PLAN.md. Die gaan voor deze tekst.
+            2. Bekijk per commit de wijziging met `git show <hash>` en bouw hetzelfde gedrag na in Kotlin/Compose: gelijk aan iOS, niets extra's, de batterijregels uit AGENTS.md, teksten in strings.xml. Werk unittests bij of voeg ze toe, met verzonnen data zoals de bestaande tests.
+            3. Verandert een commit niets wat op Android bestaat (Xcode-instellingen, iets wat alleen iOS heeft), dan hoeft er geen code bij. Noem het wel in de PR-tekst.
+            4. Twijfel je, vraagt iets een keuze van Sander, of lukt het niet: niet raden. Zet een regel in android/IOS-SYNC.md (iOS-commit en wat er nog moet) en noem het bovenaan in de PR-tekst.
+            5. Zet in android/PLAN.md, hoofdstuk 6, de iOS-stand op `${{ steps.check.outputs.nieuwste }}`, met een korte regel per overgezette commit zoals de regels die er al staan. Werk de status in android/README.md bij als die verandert.
+            6. Verander niets buiten android/: geen iOS-bestanden, geen PRIVACY.md, AppStore/, .gitignore in de root of .github/.
+            7. Bouw en test met `android/gradlew -p android testDebugUnitTest assembleDebug` (geef Bash een timeout van 600000 ms). Dat moet slagen. Lukt het niet, beschrijf dan in de PR-tekst wat er faalt.
+            8. Commit met `git add` en `git commit -m '<titel>' -m '<toelichting>'`. Titel zoals de bestaande commits: `android: <wat> (iOS <hash7>)`, in begrijpelijk Nederlands.
+            9. Schrijf tot slot twee bestanden:
+               - ${{ runner.temp }}/pr-titel.txt: één regel, `Android: <samenvatting> (iOS <hashes>)`;
+               - ${{ runner.temp }}/pr-tekst.md: in begrijpelijk Nederlands, zonder vakjargon. Per iOS-commit wat er op Android veranderd is, wat niet en waarom; welke tests erbij zijn gekomen; en welke controles alleen op een telefoon kunnen (PLAN.md, hoofdstuk 7).
+
+      - name: Pushen en pull request openen
+        if: steps.check.outputs.werk == 'ja'
+        env:
+          TOP: ${{ steps.check.outputs.top }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+          NIEUWSTE: ${{ steps.check.outputs.nieuwste }}
+        run: |
+          set -euo pipefail
+          if [ "$(git branch --show-current)" != "$BRANCH" ] || ! git merge-base --is-ancestor "origin/$TOP" HEAD; then
+            echo "::error::Niet meer op $BRANCH bovenop $TOP; er is niets gepusht."
+            exit 1
+          fi
+          if [ "$(git rev-list --count "origin/$TOP..HEAD")" = 0 ]; then
+            echo "::error::Claude heeft niets gecommit."
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::warning::Er blijven niet-gecommitte wijzigingen achter (die gaan niet mee):"
+            git status --short
+          fi
+
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" push origin "HEAD:refs/heads/$BRANCH"
+
+          titel="Android: iOS-wijzigingen tot $NIEUWSTE"
+          if [ -s "$RUNNER_TEMP/pr-titel.txt" ]; then titel=$(head -n 1 "$RUNNER_TEMP/pr-titel.txt"); fi
+          tekst="$RUNNER_TEMP/pr-tekst.md"
+          if [ ! -s "$tekst" ]; then echo "Automatisch overgezet; Claude schreef geen toelichting." > "$tekst"; fi
+          printf '\n\n---\n_Gemaakt door de workflow [iOS naar Android](%s) met Claude Code._\n' \
+            "$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID" >> "$tekst"
+
+          if ! url=$(gh api "repos/$REPO/pulls" -f title="$titel" -f head="$BRANCH" -f base="$TOP" \
+                       -F body=@"$tekst" --jq .html_url); then
+            echo "::error::Pull request openen mislukt. Staat 'Allow GitHub Actions to create and approve pull requests' aan? De tak $BRANCH staat er wel."
+            exit 1
+          fi
+          echo "::notice::Pull request: $url"
+
+          # Een pull request van deze workflow start zelf geen andere workflows.
+          # Start de Android-bouw daarom hier, zodat er een test-APK komt.
+          gh api -X POST "repos/$REPO/actions/workflows/android.yml/dispatches" -f ref="$BRANCH" \
+            || echo "::warning::De Android-bouw kon niet worden gestart."
+
+      # Mislukt er iets voordat er werk gepusht is, haal de claim dan weg zodat het later opnieuw kan.
+      - name: Claim opruimen na een fout
+        if: failure() && steps.check.outputs.werk == 'ja'
+        env:
+          TOP: ${{ steps.check.outputs.top }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+        run: |
+          remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -n "$remote" ] && [ "$remote" = "$(git rev-parse "origin/$TOP")" ]; then
+            auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=$auth" push origin --delete "$BRANCH"
+            echo "Claim $BRANCH weggehaald."
+          fi
