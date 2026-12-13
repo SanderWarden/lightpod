@@ -1,0 +1,225 @@
+import Foundation
+import CryptoKit
+import ImageIO
+import UniformTypeIdentifiers
+
+nonisolated struct Episode: Codable, Identifiable, Equatable {
+    let title: String
+    let show: String
+    let url: URL
+    var guid: String? = nil
+    var feedURL: URL? = nil
+    var coverFile: String? = nil
+    var firstSeen: Date? = nil
+    var published: Date? = nil
+    var id: URL { url }
+}
+
+nonisolated struct Show: Decodable, Identifiable {
+    let collectionName: String
+    let feedUrl: URL?
+    let collectionId: Int
+    var id: Int { collectionId }
+}
+
+nonisolated struct FeedValidators: Equatable {
+    var etag: String?
+    var modified: String?
+}
+
+nonisolated struct FeedContent {
+    let episodes: [Episode]
+    let cover: URL?
+    let validators: FeedValidators
+}
+
+nonisolated enum Catalog {
+    static func data(_ url: URL) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        return data
+    }
+
+    static func search(_ query: String) async throws -> [Show] {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "itunes.apple.com"
+        parts.path = "/search"
+        parts.queryItems = ["term": query, "entity": "podcast", "country": "NL", "limit": "25"].map(URLQueryItem.init)
+        guard let url = parts.url else { throw URLError(.badURL) }
+        struct Response: Decodable { let results: [Show] }
+        return try JSONDecoder().decode(Response.self, from: await data(url)).results.filter { $0.feedUrl != nil }
+    }
+
+    @concurrent static func episodes(_ url: URL, validators: FeedValidators = FeedValidators(), session: URLSession = .shared) async throws -> FeedContent? {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(validators.etag, forHTTPHeaderField: "If-None-Match")
+        request.setValue(validators.modified, forHTTPHeaderField: "If-Modified-Since")
+        let (bytes, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if http.statusCode == 304, validators != FeedValidators() { return nil }
+        guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let received = FeedValidators(etag: http.value(forHTTPHeaderField: "ETag"), modified: http.value(forHTTPHeaderField: "Last-Modified"))
+        let parser = XMLParser(data: bytes)
+        let reader = FeedReader(base: url)
+        parser.delegate = reader
+        guard parser.parse() || reader.episodes.count == 150 else { throw URLError(.cannotParseResponse) }
+        guard let link = reader.coverURL else { return FeedContent(episodes: reader.episodes, cover: nil, validators: received) }
+        let file = coverName(link)
+        let episodes = reader.episodes.map { episode in
+            var item = episode
+            item.coverFile = file
+            return item
+        }
+        return FeedContent(episodes: episodes, cover: link, validators: received)
+    }
+
+    static func coverName(_ url: URL) -> String {
+        "cover-" + SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined() + ".png"
+    }
+
+    @concurrent static func thumbnail(_ url: URL) async -> String? {
+        let name = coverName(url)
+        let file = URL.cachesDirectory.appending(path: name)
+        if FileManager.default.fileExists(atPath: file.path) { return name }
+        guard !Task.isCancelled, let data = try? await CoverTransfer.load(url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 160
+              ] as CFDictionary) else { return nil }
+        let bytes = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(bytes, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        do { try (bytes as Data).write(to: file, options: .atomic); return name }
+        catch { return nil }
+    }
+}
+
+private nonisolated final class FeedReader: NSObject, XMLParserDelegate {
+    let base: URL
+    var episodes: [Episode] = []
+    private var path: [String] = []
+    private var guid = ""
+    private var dateText = ""
+    private let formatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE, d MMM yyyy HH:mm:ss Z"
+        return formatter
+    }()
+    private var title = ""
+    private var show = ""
+    var coverURL: URL?
+    private var imageText = ""
+    private func imageURL(_ text: String) -> URL? {
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines), relativeTo: base)?.absoluteURL,
+              ["https", "http"].contains(url.scheme) else { return nil }
+        return url
+    }
+    private var audio: URL?
+    private var seen = Set<URL>()
+
+    init(base: URL) { self.base = base }
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+        path.append(name)
+        if path.suffix(2).elementsEqual(["channel", "itunes:image"]), let href = attributes["href"] { coverURL = imageURL(href) }
+        if name == "item" { title = ""; guid = ""; dateText = ""; audio = nil }
+        if name == "enclosure", path.dropLast().last == "item", let link = attributes["url"],
+           let url = URL(string: link, relativeTo: base)?.absoluteURL, ["http","https"].contains(url.scheme) {
+            audio = url
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if path.suffix(3).elementsEqual(["channel", "image", "url"]) { imageText += string }
+        if path.suffix(2).elementsEqual(["item", "guid"]) { guid += string }
+        if path.suffix(2).elementsEqual(["item", "pubDate"]) { dateText += string }
+        guard path.last == "title" else { return }
+        switch path.dropLast().last {
+        case "channel": show += string
+        case "item": title += string
+        default: break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA data: Data) {
+        self.parser(parser, foundCharacters: String(decoding: data, as: UTF8.self))
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if path.suffix(3).elementsEqual(["channel", "image", "url"]), coverURL == nil { coverURL = imageURL(imageText) }
+        if name == "item", let audio, seen.insert(audio).inserted {
+            let identifier = guid.trimmingCharacters(in: .whitespacesAndNewlines)
+            episodes.append(Episode(title: title.trimmingCharacters(in: .whitespacesAndNewlines), show: show.trimmingCharacters(in: .whitespacesAndNewlines), url: audio, guid: identifier.isEmpty ? nil : identifier, feedURL: base, published: formatter.date(from: dateText.trimmingCharacters(in: .whitespacesAndNewlines))))
+        }
+        path.removeLast()
+        if episodes.count == 150 { parser.abortParsing() }
+    }
+}
+
+
+// URLSession serializes a session's delegate callbacks. Only those callbacks
+// mutate the buffer; task cancellation is safe from any thread.
+private nonisolated final class CoverTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let maximumBytes = 2 * 1024 * 1024
+    private let startLock = NSLock()
+    private var cancelled = false
+    private var started = false
+    private var tooLarge = false
+    private var bytes = Data()
+    private var continuation: CheckedContinuation<Data, Error>?
+
+    static func load(_ url: URL, configuration: URLSessionConfiguration = .ephemeral) async throws -> Data {
+        let transfer = CoverTransfer()
+        let session = URLSession(configuration: configuration, delegate: transfer, delegateQueue: nil)
+        let task = session.dataTask(with: url)
+        defer { session.invalidateAndCancel() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                transfer.startLock.withLock {
+                    if transfer.cancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        transfer.continuation = continuation
+                        transfer.started = true
+                        task.resume()
+                    }
+                }
+            }
+        } onCancel: {
+            transfer.startLock.withLock {
+                transfer.cancelled = true
+                if transfer.started { task.cancel() }
+            }
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        completionHandler(ok && response.expectedContentLength <= Self.maximumBytes ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard !tooLarge else { return }
+        guard data.count <= Self.maximumBytes - bytes.count else {
+            tooLarge = true
+            dataTask.cancel()
+            return
+        }
+        bytes.append(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if tooLarge { continuation?.resume(throwing: URLError(.dataLengthExceedsMaximum)) }
+        else if let error { continuation?.resume(throwing: error) }
+        else { continuation?.resume(returning: bytes) }
+        continuation = nil
+    }
+}

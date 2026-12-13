@@ -1,0 +1,389 @@
+import Foundation
+import SQLite3
+
+private nonisolated struct ArchiveError: LocalizedError {
+    let errorDescription: String?
+}
+
+private nonisolated final class Statement {
+    let db: OpaquePointer
+    let handle: OpaquePointer
+
+    init(_ db: OpaquePointer, _ sql: String) throws {
+        self.db = db
+        var prepared: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &prepared, nil) == SQLITE_OK, let prepared else {
+            throw ArchiveError(errorDescription: String(cString: sqlite3_errmsg(db)))
+        }
+        handle = prepared
+    }
+
+    deinit { sqlite3_finalize(handle) }
+
+    func bind(_ values: [String?]) throws {
+        sqlite3_reset(handle)
+        for (index, value) in values.enumerated() {
+            let slot = Int32(index + 1)
+            let result = value.map { sqlite3_bind_text(handle, slot, $0, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) } ?? sqlite3_bind_null(handle, slot)
+            guard result == SQLITE_OK else { throw ArchiveError(errorDescription: String(cString: sqlite3_errmsg(db))) }
+        }
+    }
+
+    @discardableResult func step() throws -> Bool {
+        switch sqlite3_step(handle) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: throw ArchiveError(errorDescription: String(cString: sqlite3_errmsg(db)))
+        }
+    }
+
+    func text(_ index: Int32) -> String? {
+        sqlite3_column_text(handle, index).map { String(cString: $0) }
+    }
+}
+
+actor EpisodeArchive {
+    private let file: URL
+    private var connection: OpaquePointer?
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    init(file: URL = URL.applicationSupportDirectory.appending(path: "Lightpod.sqlite")) {
+        self.file = file
+    }
+
+    private func database() throws -> OpaquePointer {
+        if let connection { return connection }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var pointer: OpaquePointer?
+        guard sqlite3_open(file.path, &pointer) == SQLITE_OK, let pointer else {
+            sqlite3_close(pointer)
+            throw ArchiveError(errorDescription: "Couldn’t open the episode library.")
+        }
+        sqlite3_busy_timeout(pointer, 5000)
+        let schema = """
+        PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS podcasts(feed TEXT PRIMARY KEY, title TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS episodes(feed TEXT NOT NULL REFERENCES podcasts(feed) ON DELETE CASCADE,
+            audio TEXT NOT NULL, guid TEXT, published REAL NOT NULL, expires REAL NOT NULL, payload TEXT NOT NULL,
+            PRIMARY KEY(feed,audio));
+        CREATE INDEX IF NOT EXISTS feed_guid ON episodes(feed,guid);
+        CREATE INDEX IF NOT EXISTS feed_date ON episodes(feed,published DESC);
+        CREATE INDEX IF NOT EXISTS audio_date ON episodes(audio,published DESC,feed);
+        CREATE INDEX IF NOT EXISTS recent_cursor ON episodes((-published),audio,feed);
+        CREATE TABLE IF NOT EXISTS validators(feed TEXT PRIMARY KEY REFERENCES podcasts(feed) ON DELETE CASCADE, etag TEXT, modified TEXT);
+        CREATE INDEX IF NOT EXISTS episode_page ON episodes(feed,published DESC,audio DESC);
+        CREATE TABLE IF NOT EXISTS history(audio TEXT PRIMARY KEY, position REAL NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS expires_index ON episodes(expires,audio);
+        CREATE INDEX IF NOT EXISTS heard_index ON history(audio) WHERE heard=1;
+        CREATE TABLE IF NOT EXISTS collection_items(
+            ordinal INTEGER PRIMARY KEY, collection TEXT NOT NULL, audio TEXT NOT NULL,
+            payload TEXT NOT NULL, UNIQUE(collection,audio));
+        CREATE INDEX IF NOT EXISTS collection_order ON collection_items(collection,ordinal);
+        CREATE TABLE IF NOT EXISTS migration(version INTEGER PRIMARY KEY);
+        """
+        guard sqlite3_exec(pointer, schema, nil, nil, nil) == SQLITE_OK else {
+            let error = ArchiveError(errorDescription: String(cString: sqlite3_errmsg(pointer)))
+            sqlite3_close(pointer)
+            throw error
+        }
+        connection = pointer
+        return pointer
+    }
+
+    private func transaction<T>(_ db: OpaquePointer, _ work: () throws -> T) throws -> T {
+        try Statement(db, "BEGIN").step()
+        do {
+            let result = try work()
+            try Statement(db, "COMMIT").step()
+            return result
+        } catch {
+            _ = try? Statement(db, "ROLLBACK").step()
+            throw error
+        }
+    }
+
+    enum Collection: String, Sendable {
+        case playlist, downloads
+    }
+
+    func restoreCollections(defaults: UserDefaults) throws -> (saved: [Episode], playlist: [Episode]) {
+        let db = try database()
+        try transaction(db) {
+            guard try !Statement(db, "SELECT 1 FROM migration WHERE version=3").step() else { return }
+            for collection in [Collection.playlist, .downloads] {
+                guard let data = defaults.data(forKey: collection.rawValue) else { continue }
+                var entries = try decoder.decode([Episode].self, from: data)
+                if collection == .downloads { entries.reverse() }
+                for var item in entries {
+                    if collection == .downloads && item.firstSeen == nil { item.firstSeen = .now }
+                    _ = try insertItem(item, in: collection)
+                }
+            }
+            try Statement(db, "INSERT INTO migration VALUES(3)").step()
+        }
+        for key in ["playlist","downloads"] where defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }
+        let downloads = try decoded(Statement(db, "SELECT payload FROM collection_items WHERE collection='downloads' ORDER BY ordinal DESC"))
+        let playlist = try decoded(Statement(db, "SELECT payload FROM collection_items WHERE collection='playlist' ORDER BY ordinal"))
+        return (downloads, playlist)
+    }
+
+    @discardableResult func insertItem(_ item: Episode, in collection: Collection) throws -> Int {
+        let db = try database()
+        let write = try Statement(db, "INSERT OR IGNORE INTO collection_items(collection,audio,payload) VALUES(?,?,?)")
+        try write.bind([collection.rawValue, item.id.absoluteString, String(decoding: try encoder.encode(item), as: UTF8.self)])
+        try write.step()
+        return Int(sqlite3_changes(db))
+    }
+
+    @discardableResult func removeItem(_ id: URL, from collection: Collection) throws -> Int {
+        let db = try database()
+        let write = try Statement(db, "DELETE FROM collection_items WHERE collection=? AND audio=?")
+        try write.bind([collection.rawValue, id.absoluteString])
+        try write.step()
+        return Int(sqlite3_changes(db))
+    }
+
+    func restoreHistory(defaults: UserDefaults, last: URL?) throws {
+        let db = try database()
+        try transaction(db) {
+            guard try !Statement(db, "SELECT 1 FROM migration WHERE version=2").step() else { return }
+            var legacy = defaults.dictionary(forKey: "episodePositions") as? [String: Double] ?? [:]
+            if let last, legacy[last.absoluteString] == nil, defaults.object(forKey: "position") != nil {
+                legacy[last.absoluteString] = defaults.double(forKey: "position")
+            }
+            var heard = Set(defaults.stringArray(forKey: "listenedEpisodes") ?? [])
+            if let last, legacy[last.absoluteString, default: 0] > 0 { heard.insert(last.absoluteString) }
+            let insert = try Statement(db, "INSERT OR IGNORE INTO history(audio,position,heard) VALUES(?,?,?)")
+            for key in Set(legacy.keys).union(heard) {
+                try insert.bind([key, String(legacy[key, default: 0]), heard.contains(key) ? "1" : "0"])
+                try insert.step()
+            }
+            try Statement(db, "INSERT INTO migration VALUES(2)").step()
+        }
+        for key in ["position", "episodePositions", "listenedEpisodes"] { defaults.removeObject(forKey: key) }
+    }
+
+    func position(_ url: URL) throws -> Double {
+        let query = try Statement(database(), "SELECT position FROM history WHERE audio=?")
+        try query.bind([url.absoluteString])
+        return try query.step() ? sqlite3_column_double(query.handle, 0) : 0
+    }
+
+    @discardableResult func savePosition(_ position: Double, for url: URL) throws -> Int {
+        let db = try database()
+        let write = try Statement(db, """
+            INSERT INTO history(audio,position) VALUES(?,?) ON CONFLICT(audio) DO UPDATE SET
+            position=excluded.position WHERE position<>excluded.position
+            """)
+        try write.bind([url.absoluteString, String(position)])
+        try write.step()
+        return Int(sqlite3_changes(db))
+    }
+
+    func markHeard(_ url: URL) throws -> Bool {
+        let db = try database()
+        let write = try Statement(db, "INSERT INTO history(audio,heard) VALUES(?,1) ON CONFLICT(audio) DO UPDATE SET heard=1 WHERE heard=0")
+        try write.bind([url.absoluteString])
+        try write.step()
+        return sqlite3_changes(db) == 1
+    }
+
+    func start(legacy: Data?) throws -> [FollowedPodcast] {
+        let db = try database()
+        try transaction(db) {
+            guard try !Statement(db, "SELECT 1 FROM migration WHERE version=1").step() else { return }
+            if let legacy {
+                for podcast in try decoder.decode([FollowedPodcast].self, from: legacy) {
+                    try insertPodcast(podcast, db)
+                }
+            }
+            try Statement(db, "INSERT INTO migration VALUES(1)").step()
+        }
+        return try podcasts(db)
+    }
+
+    private func podcasts(_ db: OpaquePointer) throws -> [FollowedPodcast] {
+        // Keep only one preview per podcast for the player cover.
+        let query = try Statement(db, """
+            SELECT feed,title,(SELECT payload FROM episodes WHERE feed=podcasts.feed ORDER BY published DESC LIMIT 1)
+            FROM podcasts ORDER BY rowid
+            """)
+        var result: [FollowedPodcast] = []
+        while try query.step() {
+            if let link = query.text(0), let url = URL(string: link), let title = query.text(1) {
+                let preview = try query.text(2).map { try decoder.decode(Episode.self, from: Data($0.utf8)) }
+                result.append(FollowedPodcast(title: title, url: url, episodes: preview.map { [$0] } ?? []))
+            }
+        }
+        return result
+    }
+
+    private func insertPodcast(_ podcast: FollowedPodcast, _ db: OpaquePointer) throws {
+        let query = try Statement(db, "INSERT OR IGNORE INTO podcasts VALUES(?,?)")
+        try query.bind([podcast.url.absoluteString, podcast.title])
+        try query.step()
+        _ = try merge(podcast.episodes, feed: podcast.url, db: db)
+    }
+
+    func setFollowed(_ followed: Bool, podcast: FollowedPodcast, validators: FeedValidators = FeedValidators()) throws -> [FollowedPodcast] {
+        let db = try database()
+        return try transaction(db) {
+            if followed {
+                try insertPodcast(podcast, db)
+                try store(validators, for: podcast.url, db: db)
+            }
+            else {
+                let query = try Statement(db, "DELETE FROM podcasts WHERE feed=?")
+                try query.bind([podcast.url.absoluteString])
+                try query.step()
+            }
+            return try podcasts(db)
+        }
+    }
+
+    // RSS feeds are bounded; indexed identity lookups avoid decoding the archive.
+    private func merge(_ items: [Episode], feed: URL, db: OpaquePointer) throws -> Int {
+        let lookup = try Statement(db, "SELECT rowid,payload FROM episodes WHERE feed=? AND audio=?")
+        let byGUID = try Statement(db, "SELECT rowid,payload FROM episodes WHERE feed=? AND guid=? LIMIT 1")
+        let write = try Statement(db, """
+            INSERT INTO episodes(rowid,feed,audio,guid,published,expires,payload) VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(rowid) DO UPDATE SET audio=excluded.audio,guid=excluded.guid,
+            published=excluded.published,expires=excluded.expires,payload=excluded.payload
+            """)
+        var count = 0
+        let now = Date.now
+        for var item in items {
+            var match = lookup
+            try lookup.bind([feed.absoluteString, item.url.absoluteString])
+            var exists = try lookup.step()
+            if !exists, let guid = item.guid {
+                try byGUID.bind([feed.absoluteString, guid])
+                exists = try byGUID.step()
+                match = byGUID
+            }
+            let row = exists ? match.text(0) : nil
+            let previous = try match.text(1).flatMap { try decoder.decode(Episode.self, from: Data($0.utf8)) }
+            item.firstSeen = previous?.firstSeen ?? item.firstSeen ?? now
+            item.feedURL = feed
+            guard item != previous else { continue }
+            let expires = Calendar.current.date(byAdding: .month, value: 1, to: item.published ?? item.firstSeen ?? now) ?? .distantFuture
+            let payload = String(decoding: try encoder.encode(item), as: UTF8.self)
+            try write.bind([row, feed.absoluteString, item.url.absoluteString, item.guid,
+                            String((item.published ?? .distantPast).timeIntervalSince1970), String(expires.timeIntervalSince1970), payload])
+            try write.step()
+            count += 1
+        }
+        return count
+    }
+
+    func validators() throws -> [URL: FeedValidators] {
+        let query = try Statement(database(), "SELECT feed,etag,modified FROM validators")
+        var result: [URL: FeedValidators] = [:]
+        while try query.step() {
+            if let feed = query.text(0).flatMap(URL.init(string:)) {
+                result[feed] = FeedValidators(etag: query.text(1), modified: query.text(2))
+            }
+        }
+        return result
+    }
+
+    private func store(_ headers: FeedValidators, for feed: URL, db: OpaquePointer) throws {
+        if headers == FeedValidators() {
+            let remove = try Statement(db, "DELETE FROM validators WHERE feed=?")
+            try remove.bind([feed.absoluteString])
+            try remove.step()
+        } else {
+            let update = try Statement(db, """
+                INSERT INTO validators VALUES(?,?,?) ON CONFLICT(feed) DO UPDATE SET
+                etag=excluded.etag, modified=excluded.modified
+                WHERE etag IS NOT excluded.etag OR modified IS NOT excluded.modified
+                """)
+            try update.bind([feed.absoluteString, headers.etag, headers.modified])
+            try update.step()
+        }
+    }
+
+    func apply(_ batches: [(URL, FeedContent)]) throws -> Int {
+        let db = try database()
+        return try transaction(db) {
+            let followed = try Statement(db, "SELECT 1 FROM podcasts WHERE feed=?")
+            var count = 0
+            for (url, episodes) in batches {
+                try followed.bind([url.absoluteString])
+                if try followed.step() {
+                    count += try merge(episodes.episodes, feed: url, db: db)
+                    try store(episodes.validators, for: url, db: db)
+                }
+            }
+            return count
+        }
+    }
+
+    func episodes(for feed: URL, after cursor: Episode? = nil, limit: Int = 51) throws -> [Episode] {
+        var sql = "SELECT payload FROM episodes WHERE feed=?"
+        var values: [String?] = [feed.absoluteString]
+        if let cursor {
+            sql += " AND (published,audio)<(?,?)"
+            values += [String((cursor.published ?? .distantPast).timeIntervalSince1970), cursor.url.absoluteString]
+        }
+        sql += " ORDER BY published DESC,audio DESC LIMIT ?"
+        let query = try Statement(database(), sql)
+        try query.bind(values + [String(limit)])
+        return try decoded(query)
+    }
+
+    func recent(now: Date, limit: Int, after cursor: Episode? = nil) throws -> [Episode] {
+        let seek = cursor == nil ? "" : "AND (-episodes.published,episodes.audio) > (CAST(? AS REAL),?)"
+        let db = try database()
+        let time = String(now.timeIntervalSince1970)
+        // Bounded index probes avoid a full count. For a dense archive the
+        // chronological index can stop as soon as the requested page is full.
+        let dense = try Statement(db, """
+            SELECT EXISTS(SELECT 1 FROM episodes WHERE expires>? LIMIT 1 OFFSET 255)
+                OR EXISTS(SELECT 1 FROM history WHERE heard=1 LIMIT 1 OFFSET 255)
+            """)
+        try dense.bind([time])
+        _ = try dense.step()
+        let sparse = dense.text(0) == "0"
+        let candidates = sparse ? """
+            episodes.audio IN (
+                SELECT audio FROM episodes WHERE expires>?
+                UNION ALL SELECT audio FROM history WHERE heard=1)
+            AND
+            """ : ""
+        let query = try Statement(db, """
+            SELECT episodes.payload FROM episodes
+            LEFT JOIN history ON history.audio=episodes.audio
+            WHERE \(candidates) (episodes.expires>? OR history.heard=1) \(seek)
+            AND episodes.rowid=(SELECT e.rowid FROM episodes e WHERE e.audio=episodes.audio
+                AND (e.expires>? OR history.heard=1) ORDER BY e.published DESC,e.feed LIMIT 1)
+            ORDER BY -episodes.published,episodes.audio,episodes.feed LIMIT ?
+            """)
+        var values: [String?] = sparse ? [time,time] : [time]
+        if let cursor {
+            values += [String(-(cursor.published ?? .distantPast).timeIntervalSince1970), cursor.url.absoluteString]
+        }
+        try query.bind(values + [time, String(limit)])
+        return try decoded(query)
+    }
+
+    func visibleDownloads(_ downloads: [Episode], now: Date) throws -> [Episode] {
+        guard !downloads.isEmpty else { return [] }
+        let query = try Statement(database(), "SELECT 1 FROM history WHERE audio=? AND heard=1")
+        return try downloads.filter { episode in
+            if episode.visibleOnHome(now: now) { return true }
+            try query.bind([episode.id.absoluteString])
+            return try query.step()
+        }
+    }
+
+    private func decoded(_ query: Statement) throws -> [Episode] {
+        var result: [Episode] = []
+        while try query.step() {
+            if let payload = query.text(0) { result.append(try decoder.decode(Episode.self, from: Data(payload.utf8))) }
+        }
+        return result
+    }
+}

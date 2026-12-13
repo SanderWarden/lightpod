@@ -1,0 +1,111 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "All Episodes" : {
+
+    },
+    "Back" : {
+
+    },
+    "Back 15 seconds" : {
+
+    },
+    "Check for new episodes" : {
+
+    },
+    "Checking for new episodes…" : {
+
+    },
+    "Choose an Episode" : {
+
+    },
+    "Choose an episode in Podcasts" : {
+
+    },
+    "Clear search" : {
+
+    },
+    "Close" : {
+
+    },
+    "Download episode" : {
+
+    },
+    "Downloaded" : {
+
+    },
+    "Downloaded (%lld)" : {
+
+    },
+    "Downloads" : {
+
+    },
+    "Episodes" : {
+
+    },
+    "Episodes from podcasts you follow appear here." : {
+
+    },
+    "Follow" : {
+
+    },
+    "Following" : {
+
+    },
+    "Loading library…" : {
+
+    },
+    "Loading…" : {
+
+    },
+    "No podcasts followed yet" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Playlist" : {
+
+    },
+    "Plays this episode." : {
+
+    },
+    "Podcast name or RSS link" : {
+
+    },
+    "Podcasts" : {
+
+    },
+    "Recent Episodes" : {
+
+    },
+    "Remove download" : {
+
+    },
+    "Resume playback" : {
+
+    },
+    "Search" : {
+
+    },
+    "Search for a podcast and choose Follow to see its latest episodes." : {
+
+    },
+    "Show episodes" : {
+
+    },
+    "Show More Episodes" : {
+
+    },
+    "Stop refreshing" : {
+
+    },
+    "Unfollow" : {
+
+    },
+    "Use the plus button next to an episode to add it to your playlist." : {
+
+    }
+  },
+  "version" : "1.3"
+}

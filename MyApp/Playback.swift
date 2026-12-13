@@ -1,0 +1,285 @@
+import AVFoundation
+import MediaPlayer
+import Observation
+
+@MainActor @Observable final class Playback {
+    private(set) var episode: Episode?
+    private(set) var active = false
+    var message: String?
+    private weak var playlistLibrary: Library?
+    private let player = AVPlayer()
+    private(set) var historyVersion = 0
+    private var lastMarked: URL?
+    private var playingObservation: NSKeyValueObservation?
+    private var status: NSKeyValueObservation?
+    private var notifications: [NSObjectProtocol] = []
+    #if os(iOS) || os(visionOS)
+    private let sessionQueue = DispatchQueue(label: "Lightpod.audio-session", qos: .userInitiated)
+    private var activationRequest: UUID?
+    #endif
+    private var sessionReady = false
+    private var restored = false
+    private let history = EpisodeArchive()
+    private var historyTask: Task<Void, Never>?
+    private var historyReady = false
+    private var offsetReady = false
+    private var savedOffset = 0.0
+    private var selection = UUID()
+    private var offset: Double
+    private var resumeAfterInterruption = false
+
+    init() {
+        let defaults = UserDefaults.standard
+        episode = defaults.data(forKey: "episode").flatMap { try? JSONDecoder().decode(Episode.self, from: $0) }
+        offset = 0
+        let last = episode?.id
+        historyTask = Task { [weak self, history] in
+            do {
+                try await history.restoreHistory(defaults: .standard, last: last)
+                self?.historyVersion += 1
+                self?.historyReady = true
+            } catch { self?.message = "Couldn’t open your listening history." }
+        }
+        restoreOffset()
+        playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.timeControlStatus == .playing, let episode = self.episode else { return }
+                self.markListened(episode)
+            }
+        }
+        let center = MPRemoteCommandCenter.shared()
+        command(center.playCommand) { $0.play() }
+        command(center.pauseCommand) { $0.pause() }
+        command(center.togglePlayPauseCommand) { $0.toggle() }
+        center.skipBackwardCommand.preferredIntervals = [15]
+        command(center.skipBackwardCommand) { $0.rewind() }
+        observe(AVPlayerItem.didPlayToEndTimeNotification) { model, note in
+            guard note.object as? AVPlayerItem === model.player.currentItem else { return }
+            model.pause()
+            model.seek(0)
+            model.unload()
+            if let library = model.playlistLibrary, let current = model.episode,
+               let index = library.playlist.firstIndex(where: { $0.id == current.id }), index + 1 < library.playlist.count {
+                model.playFromPlaylist(library.playlist[index + 1], library: library)
+            } else { model.playlistLibrary = nil }
+        }
+        observe(AVPlayerItem.failedToPlayToEndTimeNotification) { model, note in
+            guard note.object as? AVPlayerItem === model.player.currentItem else { return }
+            model.fail()
+        }
+        #if os(iOS) || os(visionOS)
+        observe(AVAudioSession.interruptionNotification) { model, note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
+            if raw == AVAudioSession.InterruptionType.began.rawValue {
+                model.resumeAfterInterruption = model.active
+                model.pause()
+            } else if model.resumeAfterInterruption {
+                model.resumeAfterInterruption = false
+                let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { model.play() }
+            }
+        }
+        observe(AVAudioSession.routeChangeNotification) { model, note in
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { model.pause() }
+        }
+        #endif
+    }
+
+    private func observe(_ name: Notification.Name, action: @escaping @MainActor (Playback, Notification) -> Void) {
+        notifications.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { if let self { action(self, note) } }
+        })
+    }
+
+    private func command(_ command: MPRemoteCommand, action: @escaping @MainActor (Playback) -> Void) {
+        command.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in if let self { action(self) } }
+            return .success
+        }
+    }
+
+    func playFromPlaylist(_ next: Episode, library: Library) {
+        select(next)
+        playlistLibrary = library
+    }
+
+    func select(_ next: Episode) {
+        playlistLibrary = nil
+        if next.id != episode?.id {
+            pause()
+            unload()
+            episode = next
+            restoreOffset()
+            UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: "episode")
+            save()
+        }
+        play()
+    }
+
+    private func markListened(_ episode: Episode) {
+        guard lastMarked != episode.id else { return }
+        lastMarked = episode.id
+        enqueueHistory { [weak self] archive in
+            do {
+                if try await archive.markHeard(episode.id) { self?.historyVersion += 1 }
+            } catch {
+                if self?.lastMarked == episode.id { self?.lastMarked = nil }
+                throw error
+            }
+        }
+    }
+
+    private func enqueueHistory(_ work: @escaping @MainActor (EpisodeArchive) async throws -> Void) {
+        let previous = historyTask
+        historyTask = Task { [weak self, history] in
+            await previous?.value
+            do { try await work(history) }
+            catch { self?.message = "Couldn’t save your listening history." }
+        }
+    }
+
+    private func restoreOffset() {
+        selection = UUID()
+        let current = selection
+        offsetReady = false
+        offset = 0
+        guard let episode else { return }
+        enqueueHistory { [weak self] archive in
+            guard let self, self.historyReady, self.selection == current else { return }
+            let position = try await archive.position(episode.id)
+            guard self.selection == current else { return }
+            self.offset = position
+            self.savedOffset = position
+            self.offsetReady = true
+            if self.active && self.sessionReady { self.startPlayer(for: episode) }
+        }
+    }
+
+    private func unload() {
+        status = nil
+        restored = false
+        player.replaceCurrentItem(with: nil)
+    }
+
+    func toggle() { if active { pause() } else { play() } }
+
+    func play() {
+        guard let episode, !active else { return }
+        active = true
+        message = nil
+        #if os(iOS) || os(visionOS)
+        let request = UUID()
+        activationRequest = request
+        // Serialize session changes so an earlier pause finishes before the next play.
+        sessionQueue.async { @Sendable [weak self] in
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .spokenAudio)
+                try session.setActive(true)
+                Task { @MainActor [weak self] in
+                    guard let self, self.activationRequest == request else { return }
+                    self.sessionReady = true
+                    self.startPlayer(for: episode)
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    guard let self, self.activationRequest == request else { return }
+                    self.fail()
+                }
+            }
+        }
+        #else
+        sessionReady = true
+        startPlayer(for: episode)
+        #endif
+    }
+
+    private func startPlayer(for episode: Episode) {
+        guard offsetReady else { return }
+        if let item = player.currentItem, restored, item.status == .readyToPlay { player.play() }
+        else if player.currentItem == nil {
+            let local = Downloads.location(episode.url)
+            let url = FileManager.default.fileExists(atPath: local.path) ? local : episode.url
+            let item = AVPlayerItem(url: url)
+            item.canUseNetworkResourcesForLiveStreamingWhilePaused = false
+            player.replaceCurrentItem(with: item)
+            status = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.player.currentItem === item else { return }
+                    if item.status == .failed { self.fail() }
+                    if item.status == .readyToPlay && !self.restored {
+                        let position = CMTime(seconds: self.offset, preferredTimescale: 600)
+                        if self.offset > 0 { _ = await self.player.seek(to: position) }
+                        guard self.player.currentItem === item else { return }
+                        self.restored = true
+                        if self.active && self.sessionReady { self.player.play() }
+                        self.updateNowPlaying()
+                    }
+                }
+            }
+        }
+        updateNowPlaying()
+    }
+
+    func pause() {
+        active = false
+        sessionReady = false
+        player.pause()
+        save()
+        updateNowPlaying()
+        #if os(iOS) || os(visionOS)
+        if activationRequest != nil {
+            activationRequest = nil
+            sessionQueue.async { @Sendable in
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
+        #endif
+    }
+
+    private func fail() {
+        pause()
+        unload()
+        message = "Couldn’t play this episode. Check your connection and try again."
+    }
+
+    func save() {
+        let seconds = player.currentTime().seconds
+        if restored && seconds.isFinite { offset = max(0, seconds) }
+        storeOffset()
+    }
+
+    private func storeOffset() {
+        guard offsetReady, let episode, savedOffset != offset else { return }
+        let position = offset
+        savedOffset = position
+        enqueueHistory { [weak self] archive in
+            do { try await archive.savePosition(position, for: episode.id) }
+            catch {
+                if self?.episode?.id == episode.id { self?.savedOffset = -.infinity }
+                throw error
+            }
+        }
+    }
+
+    func rewind() { seek(max(0, (restored ? player.currentTime().seconds : offset) - 15)) }
+
+    private func seek(_ seconds: Double) {
+        offset = seconds
+        storeOffset()
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        updateNowPlaying()
+    }
+
+    private func updateNowPlaying() {
+        guard let episode else { return }
+        let current = player.currentTime().seconds
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: episode.title, MPMediaItemPropertyArtist: episode.show,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: restored && current.isFinite ? current : offset,
+            MPNowPlayingInfoPropertyPlaybackRate: active && restored ? 1.0 : 0.0
+        ]
+        if let duration = player.currentItem?.duration.seconds, duration.isFinite { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+}
