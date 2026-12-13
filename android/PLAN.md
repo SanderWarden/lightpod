@@ -188,8 +188,9 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
 
 10. **Minispeler en volledige speler (ontwerp "Mini-player redesign", op verzoek van Ralf; nog niet besproken met Sander).**
    - De minispeler is een losse kaart onderaan (ontwerp A, "zwevende kaart"): hoesje, titel, podcast met resterende tijd, één knop afspelen/pauze (of Retry), en een dunne voortgangslijn. De lijst loopt eronderdoor.
-   - Tik je op de kaart, dan opent de volledige speler: hoesje, titel en datum, de schuifbalk met verstreken en resterende tijd, 15 seconden terug, afspelen/pauze, 15 seconden vooruit, de slaaptimer en de playlistknop. De terugknop of het pijltje omlaag sluit hem.
-   - Dit wijkt af van iOS (`86c484e`), waar slaaptimer, 15 seconden en de schuifbalk in de minispeler zelf staan. Er komen geen functies bij: alles stond er al, het staat alleen anders.
+   - Tik je op de kaart, dan opent de volledige speler, compact op Ralfs verzoek: een klein hoesje (64 dp) met podcast, titel en datum, de schuifbalk met verstreken en resterende tijd, één rij knoppen (slaaptimer, 15 seconden terug, afspelen/pauze, 15 seconden vooruit, playlist) en de shownotes. De terugknop of het pijltje omlaag sluit hem.
+   - Dit wijkt af van iOS (`86c484e`), waar slaaptimer, 15 seconden en de schuifbalk in de minispeler zelf staan.
+   - **Nieuw: shownotes.** De RSS-lezer bewaart per aflevering `description` (anders `content:encoded`, anders `itunes:summary`), hooguit 10.000 tekens, in het archief. iOS leest ze niet. Links in de shownotes zijn aan te tikken. Ze komen mee bij de volgende verversing of bij het openen van een podcast.
    - Afspeelsnelheid uit het ontwerp is weggelaten (hoofdstuk 1, "Bewust níet"), net als de knop "More options", die geen functie had.
    - Sander beslist of iOS hetzelfde krijgt, of dat Android terug moet naar het iOS-ontwerp.
 

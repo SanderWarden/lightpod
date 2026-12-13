@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -68,14 +69,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -266,10 +271,10 @@ fun initials(name: String): String =
     name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
 
 /**
- * De volledige speler (ontwerp "Volledige speler"): sluiten, de podcast, het hoesje, titel en datum,
- * de schuifbalk met verstreken en resterende tijd, 15 seconden terug, afspelen/pauze, 15 seconden
- * vooruit, en daaronder de slaaptimer en de playlistknop. Geen afspeelsnelheid: die zit bewust niet
- * in Lightpod (PLAN.md, "Bewust níet").
+ * De volledige speler, compact: sluiten, een klein hoesje met podcast, titel en datum, de schuifbalk
+ * met verstreken en resterende tijd, één rij knoppen (slaaptimer, 15 seconden terug, afspelen/pauze,
+ * 15 seconden vooruit, playlist) en daaronder de shownotes. Geen afspeelsnelheid: die zit bewust
+ * niet in Lightpod (PLAN.md, "Bewust níet").
  */
 @Composable
 fun FullPlayer(playback: Playback, library: Library, onClose: () -> Unit) {
@@ -282,64 +287,85 @@ fun FullPlayer(playback: Playback, library: Library, onClose: () -> Unit) {
             .background(Color.Black)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
-            .padding(start = 32.dp, end = 32.dp, top = 12.dp, bottom = 32.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val width = Modifier.widthIn(max = 480.dp).fillMaxWidth()
-        Row(width.padding(horizontal = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        val width = Modifier.widthIn(max = 520.dp).fillMaxWidth()
+        Row(width) {
             RoundButton(stringResource(R.string.close_player), Color.Transparent, onClose, size = 44.dp) {
                 Icon(LightpodIcons.ChevronDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
             }
-            Text(
-                episode.show,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFA3A3A3),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.size(48.dp))
         }
-        Spacer(Modifier.height(28.dp))
-        Cover(episode, library, size = 280.dp, corner = 20.dp)
-        Spacer(Modifier.height(36.dp))
-        Column(width) {
-            Text(episode.title, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            val details = listOfNotNull(episode.show, episode.published?.let(::episodeDate)).joinToString(" · ")
-            Text(details, fontSize = 14.sp, color = Color(0xFF8C8C8C), modifier = Modifier.padding(top = 6.dp))
-        }
-        Spacer(Modifier.height(20.dp))
-        key(episode.id) { PlaybackBar(playback, width) }
-        PlaybackStatus(playback)
-        Spacer(Modifier.height(28.dp))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
+            width.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Cover(episode, library, size = 64.dp, corner = 12.dp)
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                Text(episode.show, fontSize = 13.sp, color = Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    episode.title,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+                episode.published?.let { Text(episodeDate(it), fontSize = 13.sp, color = Gray) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        key(episode.id) { PlaybackBar(playback, width) }
+        PlaybackStatus(playback)
+        Row(
+            width.padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SleepTimerButton(playback)
             if (playback.playbackFailed) {
                 OutlinedButton(
                     onClick = playback::play,
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = secondary(0.15f), contentColor = Mint),
                     border = null,
-                    modifier = Modifier.heightIn(min = 56.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.retry)) }
             } else {
-                RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind, size = 56.dp) {
-                    Fifteen(forward = false, size = 34.dp)
+                RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind, size = 48.dp) {
+                    Fifteen(forward = false, size = 30.dp)
                 }
-                PlayPauseButton(playback, size = 72.dp, icon = 28.dp)
-                RoundButton(stringResource(R.string.forward_15_seconds), Color.Transparent, playback::forward, size = 56.dp) {
-                    Fifteen(forward = true, size = 34.dp)
+                PlayPauseButton(playback, size = 60.dp, icon = 24.dp)
+                RoundButton(stringResource(R.string.forward_15_seconds), Color.Transparent, playback::forward, size = 48.dp) {
+                    Fifteen(forward = true, size = 30.dp)
                 }
             }
-        }
-        Spacer(Modifier.height(36.dp))
-        Row(width, horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
-            SleepTimerButton(playback)
             PlaylistButton(episode, library)
         }
+        episode.notes?.let { notes ->
+            HorizontalDivider(width.padding(top = 16.dp, bottom = 16.dp))
+            ShowNotes(notes, width)
+        }
+    }
+}
+
+/** De shownotes: de HTML uit de feed als gewone tekst, met tikbare links in mint. */
+@Composable
+private fun ShowNotes(html: String, modifier: Modifier) {
+    val text = remember(html) {
+        AnnotatedString.fromHtml(html, linkStyles = TextLinkStyles(style = SpanStyle(color = Mint)))
+    }
+    Column(modifier) {
+        Text(
+            stringResource(R.string.show_notes),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(text, fontSize = 15.sp, lineHeight = 22.sp, color = LightGray, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
@@ -382,34 +408,23 @@ private fun SleepTimerButton(playback: Playback) {
     val label = stringResource(R.string.sleep_timer)
     val value = stringResource(if (timer == null) R.string.timer_off else R.string.timer_on)
     Box {
-        Row(
+        Box(
             Modifier
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .size(48.dp)
+                .clip(CircleShape)
                 .clickable { open = true }
                 .clearAndSetSemantics {
                     contentDescription = label
                     stateDescription = value
                     role = Role.Button
-                }
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                },
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 if (timer == null) LightpodIcons.Moon else LightpodIcons.MoonFilled,
                 contentDescription = null,
                 tint = if (timer == null) LightGray else Mint,
             )
-            // Wanneer hij stopt, kort: de kloktijd of "End"; niets zonder timer.
-            when (timer) {
-                is SleepTimer.Deadline -> Text(
-                    DateFormat.getTimeFormat(LocalContext.current).format(Date(timer.at)),
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Mint,
-                )
-                SleepTimer.EpisodeEnd -> Text(stringResource(R.string.end_short), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Mint)
-                null -> {}
-            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             when (timer) {
@@ -599,6 +614,7 @@ private val CardDark = Color(0xFF121A1A)
 private val CardSecondary = Color(0xFF8F9C9B)
 private val CoverGreen = Color(0xFF0E3330)
 private val LightGray = Color(0xFFCFCFCF)
+private val Gray = Color(0xFF8C8C8C)
 
 /** 4:05, of 1:02:05 vanaf een uur. */
 fun timestamp(ms: Long): String {
