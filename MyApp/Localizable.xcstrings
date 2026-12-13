@@ -34,6 +34,9 @@
     "Close" : {
 
     },
+    "Couldn’t play episode" : {
+
+    },
     "Download episode" : {
 
     },
@@ -98,6 +101,9 @@
 
     },
     "Resume playback" : {
+
+    },
+    "Retry" : {
 
     },
     "Search" : {

@@ -369,16 +369,6 @@ actor EpisodeArchive {
         return try decoded(query)
     }
 
-    func visibleDownloads(_ downloads: [Episode], now: Date) throws -> [Episode] {
-        guard !downloads.isEmpty else { return [] }
-        let query = try Statement(database(), "SELECT 1 FROM history WHERE audio=? AND heard=1")
-        return try downloads.filter { episode in
-            if episode.visibleOnHome(now: now) { return true }
-            try query.bind([episode.id.absoluteString])
-            return try query.step()
-        }
-    }
-
     private func decoded(_ query: Statement) throws -> [Episode] {
         var result: [Episode] = []
         while try query.step() {

@@ -1,10 +1,14 @@
 import AVFoundation
 import MediaPlayer
 import Observation
+import os
 
 @MainActor @Observable final class Playback {
     private(set) var episode: Episode?
     private(set) var active = false
+    private(set) var playbackFailed = false
+    private let startupLog = OSSignposter(subsystem: "nl.sandergrootendorst.lightpod", category: "Playback")
+    @ObservationIgnored private var startInterval: OSSignpostIntervalState?
     private(set) var showsStarting = false
     private var startupTask: Task<Void, Never>?
     var message: String?
@@ -61,6 +65,7 @@ import Observation
         playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.timeControlStatus == .playing, let episode = self.episode else { return }
+                self.endStartupInterval("playing")
                 self.finishStartup()
                 self.markListened(episode)
             }
@@ -192,6 +197,10 @@ import Observation
 
     func play() {
         guard let episode, !active else { return }
+        playbackFailed = false
+        if startupLog.isEnabled {
+            startInterval = startupLog.beginInterval("Play to player start", id: startupLog.makeSignpostID())
+        }
         active = true
         configureTimeObserver()
         startupTask = Task { [weak self] in
@@ -259,6 +268,12 @@ import Observation
         updateNowPlaying()
     }
 
+    private func endStartupInterval(_ outcome: String) {
+        guard let startInterval else { return }
+        startupLog.endInterval("Play to player start", startInterval, "Outcome: \(outcome, privacy: .public)")
+        self.startInterval = nil
+    }
+
     private func finishStartup() {
         startupTask?.cancel()
         startupTask = nil
@@ -266,6 +281,7 @@ import Observation
     }
 
     func pause() {
+        endStartupInterval("cancelled")
         let cancellingStart = startupTask != nil
         finishStartup()
         active = false
@@ -287,6 +303,8 @@ import Observation
     }
 
     private func fail() {
+        endStartupInterval("failed")
+        playbackFailed = true
         pause()
         unload()
         message = "Couldn’t play this episode. Check your connection and try again."

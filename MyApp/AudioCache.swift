@@ -38,7 +38,6 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
     private var legacyByID: [URL: Episode] = [:]
     private var downloadOrder: [URL: Int] = [:]
     private var nextOrder = 0
-    private(set) var downloadsVersion = 0
 
     private func indexDownload(_ episode: Episode) {
         nextOrder += 1
@@ -102,7 +101,6 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
         savedIDs = Set(saved.map(\.id))
         playlistIDs = Set(playlist.map(\.id))
         for item in saved.reversed() { indexDownload(item) }
-        downloadsVersion += 1
         isLoaded = true
         loading = false
     }
@@ -241,7 +239,6 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
             savedIDs.insert(episode.id)
             saved.insert(item, at: 0)
             indexDownload(item)
-            downloadsVersion += 1
         } catch { message = "Couldn’t download “\(episode.title)”. Try again." }
     }
 
@@ -267,18 +264,10 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
                     legacyByID.removeValue(forKey: item.id)
                 }
                 downloadOrder.removeValue(forKey: item.id)
-                downloadsVersion += 1
             }
             savedIDs.remove(episode.id)
             saved.removeAll { $0.id == episode.id }
         } catch { message = "Couldn’t remove the download." }
     }
 
-}
-extension Episode {
-    func visibleOnHome(now: Date) -> Bool {
-        guard let start = published ?? firstSeen,
-              let expiry = Calendar.current.date(byAdding: .month, value: 1, to: start) else { return true }
-        return now < expiry
-    }
 }

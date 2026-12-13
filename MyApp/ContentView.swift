@@ -5,13 +5,6 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @State private var playback = Playback()
     @State private var library = Library()
-    @State private var visibleDownloads: [Episode] = []
-    private struct DownloadQuery: Equatable {
-        let downloads: Int
-        let history: Int
-        let date: Date
-    }
-
     @State private var listDate = Date.now
 
     private enum Destination: Hashable { case episodes, podcasts, playlist }
@@ -56,15 +49,20 @@ struct ContentView: View {
                         }
                         .accessibilityElement(children: .combine)
                         Spacer(minLength: 4)
-                        forwardButton
-                        Button { playback.toggle() } label: {
-                            Image(systemName: playback.active ? "pause.fill" : "play.fill")
-                                .foregroundStyle(.black)
-                                .frame(width: 44, height: 44)
-                                .background(.mint, in: Circle())
+                        if playback.playbackFailed {
+                            Button("Retry") { playback.play() }
+                                .buttonStyle(.bordered)
+                        } else {
+                            forwardButton
+                            Button { playback.toggle() } label: {
+                                Image(systemName: playback.active ? "pause.fill" : "play.fill")
+                                    .foregroundStyle(.black)
+                                    .frame(width: 44, height: 44)
+                                    .background(.mint, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
                     }
                     .frame(maxWidth: 520)
                     .padding(.horizontal, 20)
@@ -79,13 +77,6 @@ struct ContentView: View {
             }
         }
         .task { await library.loadIfNeeded() }
-        .task(id: DownloadQuery(downloads: library.downloadsVersion, history: playback.historyVersion, date: listDate)) {
-            do {
-                let found = try await library.archive.visibleDownloads(library.saved, now: .now)
-                try Task.checkCancellation()
-                visibleDownloads = found
-            } catch { if !Task.isCancelled { library.message = error.localizedDescription } }
-        }
         .onChange(of: phase, initial: true) { _, value in
             playback.setVisible(value == .active)
             if value == .active { listDate = .now }
@@ -93,7 +84,9 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var playbackStatus: some View {
-        if playback.showsStarting {
+        if playback.playbackFailed {
+            Text("Couldn’t play episode").font(.caption)
+        } else if playback.showsStarting {
             Text("Starting…").font(.caption)
         } else if let minutes = playback.remainingMinutes {
             Text("\(minutes) min remaining").font(.caption).foregroundStyle(.secondary)
@@ -142,7 +135,6 @@ struct ContentView: View {
                 ForEach(library.playlist) { episode in
                     EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
                         playback.playFromPlaylist(selected, library: library)
-                        destination = .episodes
                     }
                     Divider()
                 }
@@ -235,7 +227,7 @@ struct ContentView: View {
                             }
                         } else { ProgressView("Loading library…") }
                     }
-                    let downloads = visibleDownloads
+                    let downloads = library.saved
                     if !downloads.isEmpty {
                         Text("Downloads").font(.title2.bold())
                         ForEach(downloads) { episode in
@@ -256,7 +248,6 @@ struct ContentView: View {
     private var podcasts: some View {
         CatalogView(library: library, playback: playback, initial: nil, embedded: true) { episode in
             playback.select(episode)
-            destination = .episodes
         }
     }
 }
