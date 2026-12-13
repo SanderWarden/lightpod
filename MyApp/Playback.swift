@@ -5,6 +5,8 @@ import Observation
 @MainActor @Observable final class Playback {
     private(set) var episode: Episode?
     private(set) var active = false
+    private(set) var showsStarting = false
+    private var startupTask: Task<Void, Never>?
     var message: String?
     private weak var playlistLibrary: Library?
     private let player = AVPlayer()
@@ -44,6 +46,7 @@ import Observation
         playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.timeControlStatus == .playing, let episode = self.episode else { return }
+                self.finishStartup()
                 self.markListened(episode)
             }
         }
@@ -145,8 +148,12 @@ import Observation
         offset = 0
         guard let episode else { return }
         enqueueHistory { [weak self] archive in
-            guard let self, self.historyReady, self.selection == current else { return }
-            let position = try await archive.position(episode.id)
+            guard let self, self.selection == current else { return }
+            var position = 0.0
+            if self.historyReady {
+                do { position = try await archive.position(episode.id) }
+                catch { self.message = "Couldn’t restore your listening position." }
+            }
             guard self.selection == current else { return }
             self.offset = position
             self.savedOffset = position
@@ -166,6 +173,11 @@ import Observation
     func play() {
         guard let episode, !active else { return }
         active = true
+        startupTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard let self, self.active, self.player.timeControlStatus != .playing else { return }
+            self.showsStarting = true
+        }
         message = nil
         #if os(iOS) || os(visionOS)
         let request = UUID()
@@ -221,11 +233,20 @@ import Observation
         updateNowPlaying()
     }
 
+    private func finishStartup() {
+        startupTask?.cancel()
+        startupTask = nil
+        showsStarting = false
+    }
+
     func pause() {
+        let cancellingStart = startupTask != nil
+        finishStartup()
         active = false
         sessionReady = false
         player.pause()
         save()
+        if cancellingStart { unload() }
         updateNowPlaying()
         #if os(iOS) || os(visionOS)
         if activationRequest != nil {

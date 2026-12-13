@@ -85,7 +85,7 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(library.playlist) { episode in
-                    EpisodeRow(inPlaylist: true, episode: episode, library: library) { selected in
+                    EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
                         playback.playFromPlaylist(selected, library: library)
                         destination = .episodes
                     }
@@ -113,6 +113,7 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(episode.show).font(.subheadline).foregroundStyle(.white.opacity(0.8))
                                 Text(episode.title).font(.headline)
+                                if playback.showsStarting { Text("Starting…").font(.caption) }
                                 HStack(spacing: 8) {
                                     Button { playback.toggle() } label: {
                                         Image(systemName: playback.active ? "pause.fill" : "play.fill")
@@ -161,14 +162,25 @@ struct ContentView: View {
                         }
                         if library.refreshing { ProgressView("Checking for new episodes…") }
                         if library.isLoaded {
-                            RecentRows(library: library, playback: playback, date: listDate)
+                            if library.follows.isEmpty {
+                                Text("You’re not following any podcasts yet.")
+                                    .foregroundStyle(.secondary)
+                                Button {
+                                    destination = .podcasts
+                                } label: {
+                                    Label("Add podcasts", systemImage: "plus")
+                                }
+                                .buttonStyle(.bordered)
+                            } else {
+                                RecentRows(library: library, playback: playback, date: listDate)
+                            }
                         } else { ProgressView("Loading library…") }
                     }
                     let downloads = visibleDownloads
                     if !downloads.isEmpty {
                         Text("Downloads").font(.title2.bold())
                         ForEach(downloads) { episode in
-                            EpisodeRow(episode: episode, library: library, select: playback.select)
+                            EpisodeRow(playback: playback, episode: episode, library: library, select: playback.select)
                         }
                     }
                     if let message = library.message { Text(message).foregroundStyle(.secondary) }
@@ -183,7 +195,7 @@ struct ContentView: View {
     }
 
     private var podcasts: some View {
-        CatalogView(library: library, initial: nil, embedded: true) { episode in
+        CatalogView(library: library, playback: playback, initial: nil, embedded: true) { episode in
             playback.select(episode)
             destination = .episodes
         }
@@ -208,7 +220,7 @@ private struct RecentRows: View {
         let query = Query(version: library.archiveVersion, date: date, history: playback.historyVersion)
         LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(rows) { episode in
-                EpisodeRow(episode: episode, library: library, select: playback.select)
+                EpisodeRow(playback: playback, episode: episode, library: library, select: playback.select)
                 Divider()
             }
             if more {
@@ -303,6 +315,8 @@ private struct ListenButton: ButtonStyle {
 private struct EpisodeRow: View {
     var podcastDetail = false
     var inPlaylist = false
+    let playback: Playback
+    private var isActive: Bool { playback.active && playback.episode?.id == episode.id }
     let episode: Episode
     let library: Library
     let select: (Episode) -> Void
@@ -318,6 +332,7 @@ private struct EpisodeRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 titleButton
                 actions
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .buttonStyle(.borderless)
@@ -326,10 +341,12 @@ private struct EpisodeRow: View {
     }
 
     private var titleButton: some View {
-        Button { select(episode) } label: {
+        Button {
+            if isActive { playback.pause() } else { select(episode) }
+        } label: {
             HStack(spacing: 10) {
                 if podcastDetail {
-                    Image(systemName: "play.fill")
+                    Image(systemName: isActive ? "pause.fill" : "play.fill")
                         .font(.caption.bold())
                         .foregroundStyle(.primary)
                         .frame(width: 32, height: 32)
@@ -342,7 +359,7 @@ private struct EpisodeRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text(episode.title).font(.headline).foregroundStyle(.primary)
+                    Text(episode.title).font(.headline).foregroundStyle(isActive ? Color.teal : Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     if !podcastDetail { Text(episode.show).font(.caption).foregroundStyle(.secondary) }
                 }
@@ -352,7 +369,7 @@ private struct EpisodeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Plays this episode.")
+        .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
     }
 
     private var actions: some View {
@@ -370,7 +387,7 @@ private struct EpisodeRow: View {
             .help(playlistLabel)
             if saved {
                 Image(systemName: "arrow.down.circle.fill")
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.mint)
                     .frame(width: 44, height: 44)
                     .accessibilityLabel("Downloaded")
                     .help("Downloaded")
@@ -393,6 +410,7 @@ private struct EpisodeRow: View {
 
 private struct CatalogView: View {
     let library: Library
+    let playback: Playback
     let initial: FollowedPodcast?
     var embedded = false
     @FocusState private var searching: Bool
@@ -523,7 +541,7 @@ private struct CatalogView: View {
                         }
                         if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
                         ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
-                            EpisodeRow(podcastDetail: true, episode: episode, library: library, select: select)
+                            EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
                         }
                         if moreEpisodes, !downloadsOnly, let feedURL {
                             Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }

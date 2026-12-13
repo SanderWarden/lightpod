@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Add podcasts" : {
+
+    },
     "All Episodes" : {
 
     },
@@ -64,6 +67,9 @@
     "Pause" : {
 
     },
+    "Pauses this episode." : {
+
+    },
     "Playlist" : {
 
     },
@@ -97,6 +103,9 @@
     "Show More Episodes" : {
 
     },
+    "Starting…" : {
+
+    },
     "Stop refreshing" : {
 
     },
@@ -104,6 +113,9 @@
 
     },
     "Use the plus button next to an episode to add it to your playlist." : {
+
+    },
+    "You’re not following any podcasts yet." : {
 
     }
   },
