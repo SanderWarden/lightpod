@@ -10,8 +10,11 @@ import androidx.compose.ui.graphics.Color
 // Apple's systeemkleuren in de donkere stand, zoals de iOS-app ze toont (de app is altijd donker).
 // Bron: Apple's Human Interface Guidelines, "Color", tabel "System colors", waarden van juni 2025
 // (iOS 26). Op oudere iOS-versies zijn mint en teal iets anders.
-/** .mint: R0 G218 B195. De accentkleur van de hele app. */
-val Mint = Color(0xFF00DAC3)
+/**
+ * De accentkleur van de hele app. Op Ralfs verzoek het lichtere blauwgroen uit het ontwerp
+ * "Lightpod – compact redesign" (#63E6E2); de iOS-app gebruikt Apple's .mint (#00DAC3).
+ */
+val Mint = Color(0xFF63E6E2)
 
 /** .teal: R0 G210 B224. Voor wat er nu speelt, de tabbladen en de playlistknop. */
 val Teal = Color(0xFF00D2E0)

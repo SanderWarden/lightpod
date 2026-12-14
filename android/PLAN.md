@@ -192,7 +192,7 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Onderaan, boven de tabbladen, een platte spelerbalk: voortgangslijn, titel, podcast met resterende tijd, en één knop afspelen/pauze (of Retry). 15 seconden terug en vooruit staan in het afspeelblad (en in de melding). Tikken op de titel opent het afspeelblad.
    - Het afspeelblad schuift van onderen over de lijst: podcast en datum, titel, de schuifbalk en één rij knoppen (slaaptimer, 15 seconden terug, afspelen/pauze, 15 seconden vooruit, en "…"). Onder "…" staan Show notes, playlist en download. De shownotes openen in een eigen blad, zodat het afspeelblad klein blijft. Sluiten met het pijltje, omlaag vegen, tikken naast het blad of de terugknop.
    - **Nieuw: shownotes.** De RSS-lezer bewaart per aflevering `description` (anders `content:encoded`, anders `itunes:summary`), hooguit 10.000 tekens. iOS leest ze niet. Links zijn aan te tikken.
-   - Dit wijkt af van iOS (`86c484e`). Er komen geen functies bij behalve de shownotes; afspeelsnelheid zit er bewust niet in. De accentkleur blijft mint van iOS (het ontwerp gebruikt een lichter cyaan).
+   - Dit wijkt af van iOS (`86c484e`). Er komen geen functies bij behalve de shownotes; afspeelsnelheid zit er bewust niet in. De accentkleur is op Ralfs verzoek het lichtere blauwgroen uit het ontwerp (`#63E6E2`), in plaats van mint van iOS (`#00DAC3`).
    - Sander beslist of iOS hetzelfde krijgt, of dat Android terug moet naar het iOS-ontwerp.
 
 ## 4. Fasen
