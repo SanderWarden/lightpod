@@ -43,6 +43,7 @@ import java.util.Locale
 // Tegenhanger van EpisodeRow in ContentView.swift: tikken speelt, tikken op wat nu speelt pauzeert.
 // Links het hoesje met rechtsonder een klein afspeel-/pauzeteken (sinds iOS 21e6f63, 63 punten sinds c73fe4c).
 // Rechts de knop + / ✓ / – voor de playlist, de downloadknop en de prullenbak.
+// Vegen naar links haalt een regel weg in Recent Episodes en Downloads (SwipeToRemove, sinds iOS 21645f8).
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
@@ -58,6 +59,7 @@ fun EpisodeRow(
     select: (Episode) -> Unit,
     podcastDetail: Boolean = false,
     inPlaylist: Boolean = false,
+    removeRecent: (() -> Unit)? = null,
 ) {
     val isActive = playback.active && playback.episode?.id == episode.id
     Box(
@@ -75,7 +77,7 @@ fun EpisodeRow(
             title = {
                 Title(episode, library, isActive, podcastDetail) { if (isActive) playback.pause() else select(episode) }
             },
-            actions = { Actions(episode, library, inPlaylist) },
+            actions = { Actions(episode, library, inPlaylist, removeRecent) },
         )
     }
 }
@@ -164,7 +166,7 @@ private fun Title(episode: Episode, library: Library, isActive: Boolean, podcast
 }
 
 @Composable
-private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean) {
+private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean, removeRecent: (() -> Unit)?) {
     val added = episode.id in library.playlistIDs
     val label = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
     val saved = episode.id in library.savedIDs
@@ -192,8 +194,14 @@ private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean) {
                 else Icon(LightpodIcons.Download, contentDescription = null, tint = Mint)
             }
         }
-        ActionButton(stringResource(R.string.remove_download), enabled = saved, onClick = { library.startRemove(episode) }) {
-            Icon(LightpodIcons.Trash, contentDescription = null, tint = if (saved) Mint else secondary(0.5f))
+        // In Recent Episodes haalt de prullenbak de aflevering uit die lijst (sinds iOS 21645f8); elders verwijdert hij de download.
+        val trashEnabled = removeRecent != null || saved
+        ActionButton(
+            stringResource(if (removeRecent != null) R.string.remove_from_recent else R.string.remove_download),
+            enabled = trashEnabled,
+            onClick = { if (removeRecent != null) removeRecent() else library.startRemove(episode) },
+        ) {
+            Icon(LightpodIcons.Trash, contentDescription = null, tint = if (trashEnabled) Mint else secondary(0.5f))
         }
     }
 }

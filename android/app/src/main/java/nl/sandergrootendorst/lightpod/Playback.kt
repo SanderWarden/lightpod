@@ -273,6 +273,8 @@ class Playback(
     }
 
     override fun onEnded() {
+        // Een afgelopen aflevering verdwijnt uit Recent Episodes (sinds iOS 21645f8).
+        episode?.let(::removeFromRecent)
         val stopHere = sleepTimer == SleepTimer.EpisodeEnd
         val nextEpisode = if (stopHere) null else nextEpisode
         val current = episode
@@ -318,6 +320,13 @@ class Playback(
         if (!active || !player.loaded || visible) return
         save()
         configureTimeObserver()
+    }
+
+    /** Haalt een aflevering uit Recent Episodes; de lijst laadt daarna opnieuw (removeFromRecent op iOS). */
+    fun removeFromRecent(episode: Episode) {
+        enqueueHistory {
+            if (withContext(io) { archive.hideFromRecent(episode.url) }) historyVersion += 1
+        }
     }
 
     private fun markListened(episode: Episode) {

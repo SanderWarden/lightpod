@@ -170,7 +170,7 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Op een ander tabblad ga je naar Episodes.
    - Op Episodes sluit de app.
 5. **Back-up.** De database en de instellingen gaan mee in Androids back-up, de downloads en de cache niet (via `dataExtractionRules`). Dat is hetzelfde als op iOS.
-6. **Geen migratiecode.** iOS zet oude opslag (UserDefaults) om naar SQLite, in migraties 1 tot en met 3. Android heeft die oude opslag nooit gehad. Het begint dus schoon, met hetzelfde tabelontwerp en een eigen schemaversie.
+6. **Geen migratiecode.** iOS zet oude opslag (UserDefaults) om naar SQLite, in migraties 1 tot en met 3. Android heeft die oude opslag nooit gehad. Het begint dus schoon, met hetzelfde tabelontwerp en een eigen schemaversie. Komt er een tabel bij (versie 2: `hidden_recent`, iOS `21645f8`), dan voert Android bij de upgrade het hele schema opnieuw uit; alles daarin is "IF NOT EXISTS", net als iOS bij elke start.
 7. **Downloads gebeuren in de app zelf, net als op iOS.**
    - Stopt Android de app op de achtergrond, dan stopt ook een lopende download en tik je opnieuw.
    - We stappen alleen over op de DownloadManager van het systeem als dit in de praktijk stoort.
@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `c73fe4c`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `21645f8`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -376,6 +376,11 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de teksten van de landkeuze staan nu ook in `strings.xml`.
 - `b6ced42` (in dezelfde PR): na afloop speelt de volgende aflevering uit de lijst waaruit je koos: Recent Episodes, een podcastpagina, Downloads of de playlist (`Playback.select` met een `NextEpisode`). Bij een gevolgde podcast komt de volgende uit het archief, ook voorbij de getoonde afleveringen. Lukt het opzoeken niet, dan staat er "Couldn’t load the next episode.".
 - `c73fe4c` (in dezelfde PR): het hoesje in de regels is 63 punten en staat bovenaan naast de titel, die hooguit twee regels krijgt. Veeg je met het toetsenbord open duidelijk naar beneden, of wissel je van tabblad, dan gaat het toetsenbord dicht.
+- `21645f8` is nagebouwd in een eigen PR:
+  - een afgelopen aflevering verdwijnt uit Recent Episodes (`Playback.removeFromRecent`, tabel `hidden_recent`); op de podcastpagina blijft hij staan;
+  - in Recent Episodes haalt de prullenbak de aflevering uit die lijst, in plaats van de download te verwijderen;
+  - een regel naar links vegen haalt hem weg: in Recent Episodes uit de lijst, bij Downloads de download (`ui/SwipeToRemove.kt`, zelf getekend zoals `.swipeActions` op iOS);
+  - de database gaat naar versie 2, zodat een bestaande installatie de nieuwe tabel krijgt.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

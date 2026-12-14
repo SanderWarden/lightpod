@@ -55,6 +55,18 @@ class EpisodeArchiveTest {
     }
 
     @Test
+    fun hiddenEpisodesLeaveRecentEpisodes() {
+        val gone = episode(1, now - DAY)
+        follow(episodes = listOf(gone, episode(2, now - 2 * DAY)))
+        assertTrue(archive.hideFromRecent(gone.url))
+        assertFalse("al verborgen", archive.hideFromRecent(gone.url))
+        assertEquals(listOf("Episode 2"), archive.recent(now, 51).map { it.title })
+        archive.markHeard(gone.url)
+        assertEquals("ook beluisterd blijft hij weg", listOf("Episode 2"), archive.recent(now, 51).map { it.title })
+        assertEquals("op de podcastpagina staat hij nog", 2, archive.episodes(FEED).size)
+    }
+
+    @Test
     fun recentHidesEpisodesOlderThanOneMonth() {
         follow(episodes = listOf(episode(1, now - 2 * DAY), episode(2, now - 45 * DAY), episode(3, now - 10 * DAY)))
         assertEquals(listOf("Episode 1", "Episode 3"), archive.recent(now, 51).map { it.title })
