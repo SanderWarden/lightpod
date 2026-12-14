@@ -10,6 +10,9 @@ adb shell am start -W -n "$app/.MainActivity"
 sleep 3
 adb shell am force-stop "$app"
 adb exec-out run-as "$app" cat databases/Lightpod.sqlite > /tmp/lightpod-demo.sqlite
+if adb shell run-as "$app" test -s databases/Lightpod.sqlite-wal; then
+    adb exec-out run-as "$app" cat databases/Lightpod.sqlite-wal > /tmp/lightpod-demo.sqlite-wal
+fi
 python3 - <<'PY'
 import sqlite3,json,time
 db=sqlite3.connect('/tmp/lightpod-demo.sqlite')
