@@ -160,7 +160,7 @@ class PlaylistTest {
     }
 
     @Test
-    fun choosingOutsideThePlaylistDoesNotContinue() = runBlocking {
+    fun choosingWithoutAListDoesNotContinue() = runBlocking {
         val library = library()
         library.add(first, second)
         val playback = playback(library.archive)
@@ -235,7 +235,11 @@ class PlaylistTest {
         assertTrue(player.advancingChanges > 0)
         player.sound()
         assertFalse(playback.advancing)
-        assertFalse("de laatste: daarna niets meer", playback.continuesAfterEnd)
+        // De laatste: of er nog iets komt, blijkt pas aan het eind. Dan laat de melding meteen los.
+        playback.finish()
+        assertFalse(playback.advancing)
+        assertFalse(playback.active)
+        assertFalse(playback.continuesAfterEnd)
     }
 
     @Test

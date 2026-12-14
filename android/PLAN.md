@@ -181,10 +181,11 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Daarom zetten we de driehoek opnieuw in het midden (nodig: een cirkel van ~83%) en verkleinen we hem tot ongeveer 70%. We controleren dat met een ronde en een afgeronde uitsnede.
    - Er komt ook een monochrome laag bij, voor de thema-iconen van Android 13+.
    - De bron is `android/lightpod.svg`. Uitgewerkt in fase 0: de driehoek staat op het middelpunt van zijn omsluitende cirkel en is verkleind tot een cirkel van 60 dp, zodat hij net zo groot oogt als op iOS en binnen de veilige zone van 66 dp blijft (`res/drawable/ic_launcher_*.xml`).
-9. **Automatisch verder in de playlist met het scherm uit.**
+9. **Automatisch verder in een lijst met het scherm uit.**
    - Op Android mag een app op de achtergrond alleen geluid blijven maken zolang de melding "op de voorgrond" staat. Media3 haalt de melding van de voorgrond zodra de speler stilstaat, en vanaf Android 12 mag een app op de achtergrond daar niet meer zelf naar terug.
-   - Tussen het einde van een aflevering en het begin van de volgende uit de playlist staat de speler even stil. Zonder maatregel zou de volgende aflevering met het scherm uit dus niet starten.
+   - Tussen het einde van een aflevering en het begin van de volgende uit de lijst (sinds iOS `b6ced42` elke lijst, daarvoor alleen de playlist) staat de speler even stil. Zonder maatregel zou de volgende aflevering met het scherm uit dus niet starten.
    - Daarom ziet de melding de speler tijdens die overstap als "aan het laden" (`Playback.advancing`, `SessionPlayer.handover` in `PlaybackService.kt`). Pauzeer je, gaat er iets mis of kies je iets anders, dan vervalt dat meteen.
+   - Of er een volgende is, blijkt pas aan het eind: soms zoekt de app hem op in het archief. Is er geen, dan laat de melding meteen los.
 
 ## 4. Fasen
 
@@ -350,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `5185960`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `c73fe4c`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -368,6 +369,13 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - op Podcasts staat het zoekveld vast bovenaan, ook op een podcastpagina. Typen of opnieuw zoeken sluit de podcastpagina (`CatalogState.editQuery`);
   - wat je volgt staat er alleen als het zoekveld leeg is; volg je niets, dan staat de uitleg midden in de lijst, zonder kaart;
   - Follow/Unfollow staat rechts in de balk naast Terug (de navigatiebalk op iOS). Terug blijft een eigen knop, omdat Android geen navigatiebalk met terugknop heeft.
+- `21e6f63`: zoeken per land heeft Sander in dezelfde commit voor Android gedaan (`CatalogState.selectRegion`, de landcode links in het zoekveld). De rest is nagebouwd in een eigen PR:
+  - elke afleveringsregel toont links het hoesje van de podcast, met rechtsonder een klein afspeel- of pauzeteken; ook Following en de zoekresultaten tonen hun hoesje (`ui/CoverThumbnail.kt`, `Library.cover`). Een hoesje wordt één keer opgehaald, verkleind en in de cache bewaard; de laatste 96 blijven in het geheugen;
+  - bovenaan staat de naam van het tabblad als grote titel, en de tabbladen heten Episodes, Shows en Playlists;
+  - het zoekveld staat vast onderaan in plaats van bovenaan;
+  - de teksten van de landkeuze staan nu ook in `strings.xml`.
+- `b6ced42` (in dezelfde PR): na afloop speelt de volgende aflevering uit de lijst waaruit je koos: Recent Episodes, een podcastpagina, Downloads of de playlist (`Playback.select` met een `NextEpisode`). Bij een gevolgde podcast komt de volgende uit het archief, ook voorbij de getoonde afleveringen. Lukt het opzoeken niet, dan staat er "Couldn’t load the next episode.".
+- `c73fe4c` (in dezelfde PR): het hoesje in de regels is 63 punten en staat bovenaan naast de titel, die hooguit twee regels krijgt. Veeg je met het toetsenbord open duidelijk naar beneden, of wissel je van tabblad, dan gaat het toetsenbord dicht.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import nl.sandergrootendorst.lightpod.Episode
@@ -40,7 +41,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 // Tegenhanger van EpisodeRow in ContentView.swift: tikken speelt, tikken op wat nu speelt pauzeert.
-// Links het rondje met afspelen/pauze.
+// Links het hoesje met rechtsonder een klein afspeel-/pauzeteken (sinds iOS 21e6f63, 63 punten sinds c73fe4c).
 // Rechts de knop + / ✓ / – voor de playlist, de downloadknop en de prullenbak.
 
 private val dateFormat: DateTimeFormatter =
@@ -72,7 +73,7 @@ fun EpisodeRow(
     ) {
         TitleAndActions(
             title = {
-                Title(episode, isActive, podcastDetail) { if (isActive) playback.pause() else select(episode) }
+                Title(episode, library, isActive, podcastDetail) { if (isActive) playback.pause() else select(episode) }
             },
             actions = { Actions(episode, library, inPlaylist) },
         )
@@ -111,10 +112,10 @@ private fun TitleAndActions(title: @Composable () -> Unit, actions: @Composable 
 }
 
 @Composable
-private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, onClick: () -> Unit) {
+private fun Title(episode: Episode, library: Library, isActive: Boolean, podcastDetail: Boolean, onClick: () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -124,19 +125,21 @@ private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, o
                 onClick = onClick,
             ),
     ) {
-        // Het rondje met afspelen/pauze staat sinds iOS f9a91c4 in elke regel.
-        Box(
-            Modifier
-                .size(32.dp)
-                .background(Teal.copy(alpha = 0.14f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (isActive) LightpodIcons.Pause else LightpodIcons.Play,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(14.dp),
-            )
+        Box {
+            CoverThumbnail(library, episode.coverFile, episode.coverURL, size = 63.dp)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .background(Color.Black.copy(alpha = 0.8f), CircleShape)
+                    .padding(3.dp),
+            ) {
+                Icon(
+                    if (isActive) LightpodIcons.Pause else LightpodIcons.Play,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(9.dp),
+                )
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
             if (podcastDetail) {
@@ -144,11 +147,14 @@ private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, o
                     Text(episodeDate(it), style = MaterialTheme.typography.bodySmall, color = Secondary)
                 }
             }
+            // Hooguit twee regels, met puntjes als de titel langer is (sinds iOS c73fe4c).
             Text(
                 episode.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isActive) Teal else Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             if (!podcastDetail) {
                 Text(episode.show, style = MaterialTheme.typography.bodySmall, color = Secondary)

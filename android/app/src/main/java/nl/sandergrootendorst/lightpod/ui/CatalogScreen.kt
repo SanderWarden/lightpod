@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -72,6 +73,7 @@ import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.Show
 import nl.sandergrootendorst.lightpod.feedLink
+import nl.sandergrootendorst.lightpod.nextIn
 
 /**
  * De toestand van CatalogView in ContentView.swift. Hij leeft zo lang als de app, zodat een
@@ -107,6 +109,9 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
         private set
     var moreEpisodes by mutableStateOf(false)
         private set
+
+    /** Het zoekveld heeft de focus (en het toetsenbord staat open), zoals searching op iOS. */
+    var searching by mutableStateOf(false)
 
     /** De schakelaar "All Episodes / Downloaded (n)" staat op Downloaded. */
     var downloadsOnly by mutableStateOf(false)
@@ -215,19 +220,12 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
 }
 
 @Composable
-fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, select: (Episode) -> Unit) {
+fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
     val focus = LocalFocusManager.current
     val feedTitle = state.feedTitle
     val feedURL = state.feedURL
 
     Column(Modifier.fillMaxSize()) {
-        // Sinds iOS 5185960 staat het zoekveld vast bovenaan, ook op een podcastpagina.
-        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
-            SearchField(state, onSearch = {
-                focus.clearFocus()
-                state.search()
-            })
-        }
         if (feedURL != null && feedTitle != null) {
             // De navigatiebalk van de podcastpagina: Terug links, Follow/Unfollow rechts (zoals de toolbar op iOS).
             val title = state.episodes.firstOrNull()?.show ?: feedTitle
@@ -272,8 +270,16 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
                         item { SectionTitle(stringResource(R.string.episodes_header)) }
                     }
                     val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
-                    items(if (onlyDownloads) downloads else state.episodes) { episode ->
-                        Box(Modifier.content()) { EpisodeRow(episode, playback, library, select, podcastDetail = true) }
+                    val displayed = if (onlyDownloads) downloads else state.episodes
+                    items(displayed) { episode ->
+                        Box(Modifier.content()) {
+                            EpisodeRow(episode, playback, library, podcastDetail = true, select = { selected ->
+                                // Na afloop verder in deze lijst (sinds iOS b6ced42): bij een gevolgde podcast
+                                // uit het archief (ook voorbij de getoonde afleveringen), anders uit wat er staat.
+                                val archived = !onlyDownloads && library.follows.any { it.url == feedURL }
+                                playback.select(selected, if (archived && feedURL != null) library.nextInFeed(feedURL) else nextIn(displayed))
+                            })
+                        }
                     }
                     if (state.moreEpisodes && !state.downloadsOnly && feedURL != null) {
                         item {
@@ -293,14 +299,17 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
                     }
                     items(library.follows) { show ->
                         Column(Modifier.content()) {
-                            ListLink(show.title, bold = true, leading = true) { state.open(show.url, show.title) }
+                            val newest = show.episodes.firstOrNull()
+                            ListLink(show.title, bold = true, cover = { CoverThumbnail(library, newest?.coverFile, newest?.coverURL) }) {
+                                state.open(show.url, show.title)
+                            }
                             HorizontalDivider()
                         }
                     }
                 } else {
                     items(state.shows) { show ->
                         Box(Modifier.content()) {
-                            ListLink(show.collectionName, bold = false, leading = false) {
+                            ListLink(show.collectionName, bold = false, cover = { CoverThumbnail(library, null, show.artworkUrl60) }) {
                                 show.feedUrl?.let { state.open(it, show.collectionName) }
                             }
                         }
@@ -313,6 +322,13 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
             ) {
                 NoPodcastsYet(Modifier.align(Alignment.Center))
             }
+        }
+        // Het zoekveld staat vast onderaan, ook op een podcastpagina (sinds iOS 21e6f63; daarvoor bovenaan).
+        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
+            SearchField(state, onSearch = {
+                focus.clearFocus()
+                state.search()
+            })
         }
     }
 }
@@ -364,7 +380,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun ListLink(title: String, bold: Boolean, leading: Boolean, onClick: () -> Unit) {
+private fun ListLink(title: String, bold: Boolean, cover: @Composable () -> Unit, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -372,10 +388,9 @@ private fun ListLink(title: String, bold: Boolean, leading: Boolean, onClick: ()
             .clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leading) {
-            Icon(LightpodIcons.Antenna, contentDescription = null, tint = Teal)
-            Spacer(Modifier.width(8.dp))
-        }
+        // Het hoesje van de podcast (sinds iOS 21e6f63).
+        cover()
+        Spacer(Modifier.width(8.dp))
         Text(
             title,
             style = if (bold) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
@@ -401,16 +416,17 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
         TextButton(onClick = { choosing = true }) { Text(state.country, color = Mint) }
         if (choosing) {
             val locale = Locale.getDefault()
+            val deviceRegion = stringResource(R.string.device_region)
             val choices = remember(locale) {
                 Locale.getISOCountries().map { it to Locale("", it).getDisplayCountry(locale) }
                     .sortedWith(compareBy(java.text.Collator.getInstance(locale)) { it.second })
             }
             AlertDialog(
                 onDismissRequest = { choosing = false },
-                title = { Text("Search region") },
+                title = { Text(stringResource(R.string.search_region)) },
                 text = {
                     LazyColumn {
-                        items(listOf("" to "Device region") + choices) { (code, name) ->
+                        items(listOf("" to deviceRegion) + choices) { (code, name) ->
                             TextButton(onClick = {
                                 choosing = false
                                 state.selectRegion(code)
@@ -418,7 +434,7 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
+                confirmButton = { TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.close)) } },
             )
         }
         Box(Modifier.weight(1f)) {
@@ -433,7 +449,10 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
                 cursorBrush = SolidColor(Mint),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(field),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(field)
+                    .onFocusChanged { state.searching = it.isFocused },
             )
         }
         if (state.query.isNotEmpty()) {

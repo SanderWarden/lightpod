@@ -8,10 +8,13 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -304,6 +307,47 @@ class Library(
                 pendingCovers.remove(url)
             }
         }
+    }
+
+    // Na afloop verder in de lijst waaruit je koos (sinds iOS b6ced42). Elke lijst zoekt zelf zijn volgende.
+
+    /** Recent Episodes: de volgende in die lijst, zoals hij gold op moment [date] (listDate). */
+    fun nextRecent(date: Long): NextEpisode = { current ->
+        withContext(io) { archive.recent(now = date, limit = 1, after = current).firstOrNull() }
+    }
+
+    /** Een gevolgde podcast: de volgende (oudere) aflevering van die feed uit het archief. */
+    fun nextInFeed(feed: String): NextEpisode = { current ->
+        withContext(io) { archive.episodes(feed, after = current, limit = 1).firstOrNull() }
+    }
+
+    /** Downloads: de volgende download, zoals de lijst er aan het eind van de aflevering uitziet. */
+    val nextDownload: NextEpisode = { current -> successor(current, saved) }
+
+    private val coverLoads = HashMap<String, Deferred<File?>>()
+
+    /**
+     * Het hoesje als bestand in de cache, voor de kleine hoesjes in de lijsten (CoverImageCache op iOS,
+     * sinds 21e6f63): [file] als het er al staat, anders [url] ophalen (hooguit 2 MB) en verkleinen.
+     * Hetzelfde hoesje wordt maar één keer tegelijk opgehaald, ook als de rij intussen uit beeld schuift.
+     */
+    suspend fun cover(file: String?, url: String?): File? {
+        val covers = covers ?: return null
+        val name = file ?: url?.let(Catalog::coverName) ?: return null
+        val load = coverLoads.getOrPut(name) {
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    withContext(io) {
+                        val local = covers.file(name)
+                        val ready = local.exists() || (url != null && covers.thumbnail(url) != null)
+                        local.takeIf { ready && it.exists() }
+                    }
+                } finally {
+                    coverLoads.remove(name)
+                }
+            }
+        }
+        return load.await()
     }
 
     private val changingPlaylist = HashSet<String>()

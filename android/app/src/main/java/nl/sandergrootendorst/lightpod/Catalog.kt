@@ -40,6 +40,8 @@ data class Episode(
     val coverFile: String? = null,
     val firstSeen: Long? = null,
     val published: Long? = null,
+    /** Waar het hoesje vandaan komt, zodat het opnieuw opgehaald kan worden (sinds iOS 21e6f63). */
+    val coverURL: String? = null,
 ) {
     val id: String get() = url
 
@@ -52,6 +54,7 @@ data class Episode(
         put("coverFile", coverFile)
         put("firstSeen", firstSeen)
         put("published", published)
+        put("coverURL", coverURL)
     }.toString()
 
     companion object {
@@ -68,13 +71,14 @@ data class Episode(
                 coverFile = string("coverFile"),
                 firstSeen = long("firstSeen"),
                 published = long("published"),
+                coverURL = string("coverURL"),
             )
         }
     }
 }
 
-/** Een zoekresultaat van Apple. */
-data class Show(val collectionName: String, val feedUrl: String?, val collectionId: Long) {
+/** Een zoekresultaat van Apple, met het kleine hoesje van 60 pixels (sinds iOS 21e6f63). */
+data class Show(val collectionName: String, val feedUrl: String?, val collectionId: Long, val artworkUrl60: String? = null) {
     val id: Long get() = collectionId
 }
 
@@ -108,6 +112,7 @@ object Catalog {
                 collectionName = item.getString("collectionName"),
                 feedUrl = if (item.has("feedUrl") && !item.isNull("feedUrl")) item.getString("feedUrl") else null,
                 collectionId = item.getLong("collectionId"),
+                artworkUrl60 = if (item.has("artworkUrl60") && !item.isNull("artworkUrl60")) item.getString("artworkUrl60") else null,
             )
         }.filter { it.feedUrl != null }
     }
@@ -143,7 +148,7 @@ object Catalog {
         body().use { reader.read(it) }
         val link = reader.coverURL ?: return FeedContent(reader.episodes, null, received)
         val file = coverName(link)
-        return FeedContent(reader.episodes.map { it.copy(coverFile = file) }, link, received)
+        return FeedContent(reader.episodes.map { it.copy(coverFile = file, coverURL = link) }, link, received)
     }
 
     fun parseFeed(xml: String, base: String): FeedContent =

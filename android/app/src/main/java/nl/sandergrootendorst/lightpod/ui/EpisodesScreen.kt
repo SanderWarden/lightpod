@@ -144,7 +144,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 } else {
                     items(recent.rows) { episode ->
                         Column(Modifier.content()) {
-                            EpisodeRow(episode, playback, library, select = playback::select)
+                            EpisodeRow(episode, playback, library, select = { selected ->
+                                playback.select(selected, library.nextRecent(library.listDate))
+                            })
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }
@@ -174,7 +176,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                     )
                 }
                 items(library.saved, key = { "download:" + it.id }) { episode ->
-                    Box(Modifier.content().padding(vertical = 8.dp)) { EpisodeRow(episode, playback, library, select = playback::select) }
+                    Box(Modifier.content().padding(vertical = 8.dp)) {
+                        EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, library.nextDownload) })
+                    }
                 }
             }
             library.message?.let { message ->

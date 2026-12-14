@@ -12,6 +12,9 @@ import java.io.IOException
  */
 class Covers(private val directory: File, private val shrink: (ByteArray) -> ByteArray?) {
 
+    /** Het bestand van hoesje [name] in de cache; het hoeft er nog niet te staan. */
+    fun file(name: String): File = File(directory, name)
+
     /** Geeft de bestandsnaam van het hoesje in de cache, of null als het niet lukte. */
     suspend fun thumbnail(url: String): String? {
         val name = Catalog.coverName(url)
