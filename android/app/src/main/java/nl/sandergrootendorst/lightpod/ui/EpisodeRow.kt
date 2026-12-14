@@ -243,7 +243,8 @@ fun EpisodeRow(
                         when {
                             offset.value != 0f -> close()
                             isActive -> playback.pause()
-                            else -> select(episode)
+                            // De tijdmeting begint al bij de tik (handleRowTap, sinds iOS babe014).
+                            else -> playback.handleRowTap(episode, select)
                         }
                     }
                     .padding(vertical = 4.dp),

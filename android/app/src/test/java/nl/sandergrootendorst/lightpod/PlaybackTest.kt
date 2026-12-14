@@ -64,6 +64,18 @@ internal class FakePlayer : AudioPlayer {
     }
 }
 
+/** Schrijft de tijdmetingen op: "begin" en elke uitkomst, in volgorde, en of het een download of een stream was. */
+internal class RecordingTrace : StartupTrace {
+    val events = mutableListOf<String>()
+    val media = mutableListOf<String>()
+
+    override fun begin(media: String): StartupTrace.Interval {
+        events += "begin"
+        this.media += media
+        return StartupTrace.Interval { outcome -> events += outcome }
+    }
+}
+
 internal class MemorySettings : PlaybackSettings {
     override var episode: String? = null
     override var session: String? = null

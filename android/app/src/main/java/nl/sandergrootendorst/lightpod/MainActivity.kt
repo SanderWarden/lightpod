@@ -75,21 +75,23 @@ fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java
 private class SystemTrace : StartupTrace {
     private var cookie = 0
 
-    override fun begin(media: String) {
-        if (Build.VERSION.SDK_INT < 29) return
+    override fun begin(media: String): StartupTrace.Interval {
+        if (Build.VERSION.SDK_INT < 29) return StartupTrace.Interval {}
+        // Zoals startupLog.isEnabled op iOS: zonder meting niets bijhouden.
+        if (!Trace.isEnabled()) return StartupTrace.Interval {}
+        // Elke meting een eigen nummer, zodat een tik op een regel er een kan beginnen terwijl de vorige nog loopt.
         cookie += 1
-        Trace.beginAsyncSection(NAME, cookie)
+        val id = cookie
+        Trace.beginAsyncSection(NAME, id)
         // Van het toestel of gestreamd, als kort merkteken bij het begin (Source op iOS).
         Trace.beginSection("$NAME source: $media")
         Trace.endSection()
-    }
-
-    override fun end(outcome: String) {
-        if (Build.VERSION.SDK_INT < 29) return
-        Trace.endAsyncSection(NAME, cookie)
-        // De uitkomst (playing, cancelled of failed) als een kort merkteken op hetzelfde moment.
-        Trace.beginSection("$NAME: $outcome")
-        Trace.endSection()
+        return StartupTrace.Interval { outcome ->
+            Trace.endAsyncSection(NAME, id)
+            // De uitkomst (playing, cancelled, failed, …) als een kort merkteken op hetzelfde moment.
+            Trace.beginSection("$NAME: $outcome")
+            Trace.endSection()
+        }
     }
 
     private companion object {
