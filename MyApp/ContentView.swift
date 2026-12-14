@@ -40,35 +40,38 @@ struct ContentView: View {
             if let episode = playback.episode {
                 VStack(spacing: 0) {
                     Divider()
-                    HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(episode.show).font(.caption).foregroundStyle(.secondary)
                                 .lineLimit(1)
                             Text(episode.title).font(.subheadline.bold()).lineLimit(2)
-                            playbackStatus
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
-                        Spacer(minLength: 4)
-                        sleepTimerMenu
-                        if playback.playbackFailed {
-                            Button("Retry") { playback.play() }
-                                .buttonStyle(.bordered)
-                        } else {
-                            Button { playback.rewind() } label: {
-                                Image(systemName: "gobackward.15")
-                                    .frame(width: 44, height: 44)
+                        HStack(spacing: 12) {
+                            playbackStatus
+                            Spacer(minLength: 4)
+                            sleepTimerMenu
+                            if playback.playbackFailed {
+                                Button("Retry") { playback.play() }
+                                    .buttonStyle(.bordered)
+                            } else {
+                                Button { playback.rewind() } label: {
+                                    Image(systemName: "gobackward.15")
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Back 15 seconds")
+                                forwardButton
+                                Button { playback.toggle() } label: {
+                                    Image(systemName: playback.active ? "pause.fill" : "play.fill")
+                                        .foregroundStyle(.black)
+                                        .frame(width: 44, height: 44)
+                                        .background(.mint, in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Back 15 seconds")
-                            forwardButton
-                            Button { playback.toggle() } label: {
-                                Image(systemName: playback.active ? "pause.fill" : "play.fill")
-                                    .foregroundStyle(.black)
-                                    .frame(width: 44, height: 44)
-                                    .background(.mint, in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
                         }
                     }
                     .frame(maxWidth: 520)
@@ -203,7 +206,7 @@ struct ContentView: View {
                 VStack(spacing: 8) {
                     Label("Add podcasts", systemImage: "plus")
                         .font(.largeTitle.bold())
-                        .foregroundStyle(.mint)
+                        .foregroundStyle(.mint.opacity(0.6))
                     Text("You’re not following any podcasts yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
