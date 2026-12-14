@@ -62,6 +62,9 @@ object LightpodIcons {
     /** chevron.left */
     val ChevronLeft = icon("ChevronLeft", "M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z")
 
+    /** chevron.down: het afspeelblad en de shownotes sluiten. */
+    val ChevronDown = icon("ChevronDown", "M16.59,8.59L12,13.17 7.41,8.59 6,10l6,6 6,-6z")
+
     /** chevron.right */
     val ChevronRight = icon("ChevronRight", "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z")
 
@@ -115,4 +118,46 @@ object LightpodIcons {
         "Trash",
         "M16,9v10H8V9h8m-1.5,-6h-5l-1,1H5v2h14V4h-3.5l-1,-1zM18,7H6v12c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7z",
     )
+
+    /** playlist_add: in de playlist zetten (vegen en menu). */
+    val ListAdd = icon("ListAdd", "M14,10H3v2h11V10zM14,6H3v2h11V6zM18,14v-4h-2v4h-4v2h4v4h2v-4h4v-2H18zM3,16h7v-2H3V16z")
+
+    /** playlist_add_check: staat in de playlist. */
+    val ListCheck = icon(
+        "ListCheck",
+        "M14,10H2v2h12V10zM14,6H2v2h12V6zM2,16h8v-2H2V16zM21.5,11.5L23,13l-6.99,7l-4.51,-4.5L13,14l3.01,3L21.5,11.5z",
+    )
+
+    /** Een pijl omlaag op een streep: downloaden en gedownload. */
+    val DownloadLine = icon("DownloadLine", "M5,20h14v-2H5V20zM19,9h-4V3H9v6H5l7,7L19,9z")
+
+    /** Balkjes: speelt nu. */
+    val Bars = icon("Bars", "M10,20h4V4h-4V20zM4,20h4v-8H4V20zM16,9v11h4V9H16z")
+
+    /** Drie puntjes: meer acties. */
+    val More = icon(
+        "More",
+        "M6,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z",
+    )
+
+    /** Een kruisje: uit Recent Episodes halen. */
+    val Close = icon(
+        "Close",
+        "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+    )
+
+    /** Tabblad Episodes (inbox). */
+    val Inbox = icon(
+        "Inbox",
+        "M19,3H4.99C3.88,3 3.01,3.89 3.01,5L3,19c0,1.1 0.88,2 1.99,2H19c1.1,0 2,-0.9 2,-2V5C21,3.89 20.1,3 19,3zM19,15h-4c0,1.66 -1.35,3 -3,3s-3,-1.34 -3,-3H4.99V5H19V15z",
+    )
+
+    /** Tabblad Playlists. */
+    val QueueMusic = icon(
+        "QueueMusic",
+        "M15,6H3v2h12V6zM15,10H3v2h12V10zM3,16h8v-2H3V16zM17,6v8.18C16.69,14.07 16.35,14 16,14c-1.66,0 -3,1.34 -3,3s1.34,3 3,3s3,-1.34 3,-3V8h3V6H17z",
+    )
+
+    /** notes: shownotes. */
+    val Notes = icon("Notes", "M3,18h12v-2H3V18zM3,6v2h18V6H3zM3,13h18v-2H3V13z")
 }

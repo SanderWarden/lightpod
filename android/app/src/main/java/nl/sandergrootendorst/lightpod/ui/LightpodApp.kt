@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,9 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,13 +52,24 @@ import kotlin.math.abs
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.sp
 
-// Tegenhanger van ContentView.swift: de drie tabbladen.
+// Tegenhanger van ContentView.swift: de drie tabbladen, in Ralfs ontwerp (op iOS en Android gelijk).
 
-private enum class Destination(@StringRes val title: Int) {
-    Episodes(R.string.tab_episodes),
-    Podcasts(R.string.tab_shows),
-    Playlist(R.string.tab_playlists),
+private enum class Destination(@StringRes val title: Int, val icon: ImageVector) {
+    Episodes(R.string.tab_episodes, LightpodIcons.Inbox),
+    Podcasts(R.string.tab_shows, LightpodIcons.Antenna),
+    Playlist(R.string.tab_playlists, LightpodIcons.QueueMusic),
 }
 
 @Composable
@@ -108,59 +115,105 @@ fun LightpodApp(library: Library, playback: Playback) {
             }
         }
 
-        Column(
+        // Het afspeelblad ligt over de tabbladen heen; de terugknop sluit het eerst.
+        var playerOpen by rememberSaveable { mutableStateOf(false) }
+        val showsPlayer = playerOpen && playback.episode != null
+        BackHandler(enabled = showsPlayer) { playerOpen = false }
+
+        Box(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .dismissKeyboardOnSwipeDown(enabled = catalog.searching) { focus.clearFocus() }
         ) {
             Column(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                    .fillMaxSize()
+                    .dismissKeyboardOnSwipeDown(enabled = catalog.searching) { focus.clearFocus() }
             ) {
-                // De naam van het tabblad als grote titel bovenaan (sinds iOS 21e6f63).
-                Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), contentAlignment = Alignment.TopCenter) {
-                    Text(
-                        stringResource(destination.title),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.content().semantics { heading() },
-                    )
-                }
-                Box(
+                Column(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .graphicsLayer { translationX = backProgress * 36.dp.toPx() },
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 ) {
-                    when {
-                        destination == Destination.Episodes ->
-                            EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
-                        !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
-                            Progress(stringResource(R.string.loading_library))
+                    // Een kleine kop met de naam van het tabblad; op Episodes met de verversknop.
+                    // Een podcastpagina heeft zijn eigen kop (Terug, Follow).
+                    if (!(destination == Destination.Podcasts && catalog.feedTitle != null)) {
+                        Header(destination, library)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .graphicsLayer { translationX = backProgress * 36.dp.toPx() },
+                    ) {
+                        when {
+                            destination == Destination.Episodes ->
+                                EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
+                            !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
+                                Progress(stringResource(R.string.loading_library))
+                            }
+                            // Na kiezen blijf je op dit tabblad; de spelerbalk onderaan laat zien wat speelt (iOS a1a3bff).
+                            destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback)
+                            // Vanuit de playlist kiezen: na afloop volgt de volgende.
+                            else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
                         }
-                        // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
-                        destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback)
-                        // Vanuit de playlist kiezen: na afloop volgt de volgende.
-                        else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
+                    }
+                }
+                // De platte spelerbalk, en daaronder de tabbladen met pictogram en naam (ontwerp B).
+                PlayerBar(playback, onOpen = { playerOpen = true })
+                // De tabbladen zorgen voor de ruimte onderaan: de navigatiebalk, of het toetsenbord als dat open is.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(BarBorder))
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp).selectableGroup()) {
+                        Destination.entries.forEach { item ->
+                            TabButton(item, selected = item == destination) { select(item) }
+                        }
                     }
                 }
             }
-            // De minispeler onder elk tabblad, en daaronder de tabbladen (sinds iOS 5185960).
-            MiniPlayer(playback)
-            HorizontalDivider()
-            // De tabbladen zorgen voor de ruimte onderaan: de navigatiebalk, of het toetsenbord als dat open is.
-            Row(
+            if (showsPlayer) PlayerSheet(playback, library, onClose = { playerOpen = false })
+        }
+    }
+}
+
+/** De kop bovenaan: de naam van het tabblad, en op Episodes de knop om te verversen of te stoppen. */
+@Composable
+private fun Header(destination: Destination, library: Library) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(destination.title),
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        if (destination == Destination.Episodes) {
+            val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
+            val enabled = library.refreshing || library.follows.isNotEmpty()
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .selectableGroup(),
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = enabled, role = Role.Button) { library.toggleRefresh() }
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
             ) {
-                Destination.entries.forEach { item ->
-                    TabButton(item, selected = item == destination) { select(item) }
-                }
+                Icon(
+                    if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh,
+                    contentDescription = null,
+                    tint = if (enabled) Color.White else MetaGray,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
@@ -188,30 +241,24 @@ private fun Modifier.dismissKeyboardOnSwipeDown(enabled: Boolean, dismiss: () ->
         }
     }
 
-// Zoals tabButton in ContentView.swift: lichte teal achtergrond en een teal streep van 3 punten boven het gekozen tabblad
-// (sinds iOS 5185960 staan de tabbladen onderaan, met de streep aan de bovenkant).
+// Ontwerp B: pictogram met de naam eronder, mint als het gekozen is.
 @Composable
 private fun RowScope.TabButton(destination: Destination, selected: Boolean, onClick: () -> Unit) {
-    Box(
+    Column(
         modifier = Modifier
             .weight(1f)
-            .heightIn(min = 48.dp)
-            .background(if (selected) Teal.copy(alpha = 0.10f) else Color.Transparent)
-            .drawBehind {
-                if (selected) {
-                    val line = 3.dp.toPx()
-                    drawRect(Teal, topLeft = Offset.Zero, size = Size(size.width, line))
-                }
-            }
+            .heightIn(min = 52.dp)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
+        val color = if (selected) Mint else MetaGray
+        Icon(destination.icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
         Text(
             text = stringResource(destination.title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) MaterialTheme.colorScheme.onBackground
-            else Secondary,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = color,
         )
     }
 }

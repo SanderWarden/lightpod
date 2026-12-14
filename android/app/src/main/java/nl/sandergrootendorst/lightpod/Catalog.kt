@@ -42,6 +42,8 @@ data class Episode(
     val published: Long? = null,
     /** Waar het hoesje vandaan komt, zodat het opnieuw opgehaald kan worden (sinds iOS 21e6f63). */
     val coverURL: String? = null,
+    /** De shownotes uit de feed (HTML), ingekort tot [Catalog.MAXIMUM_NOTES] tekens (ontwerp van Ralf). */
+    val notes: String? = null,
 ) {
     val id: String get() = url
 
@@ -55,6 +57,7 @@ data class Episode(
         put("firstSeen", firstSeen)
         put("published", published)
         put("coverURL", coverURL)
+        put("notes", notes)
     }.toString()
 
     companion object {
@@ -72,6 +75,7 @@ data class Episode(
                 firstSeen = long("firstSeen"),
                 published = long("published"),
                 coverURL = string("coverURL"),
+                notes = string("notes"),
             )
         }
     }
@@ -90,6 +94,9 @@ class HttpStatusException(val status: Int) : IOException("HTTP $status")
 
 object Catalog {
     const val MAXIMUM_EPISODES = 150
+
+    /** Shownotes langer dan dit worden ingekort, zodat het archief niet onnodig groeit. */
+    const val MAXIMUM_NOTES = 10_000
     private const val USER_AGENT = "Lightpod (Android)"
 
     fun searchUrl(query: String, country: String): String {
@@ -250,6 +257,9 @@ internal class FeedReader(private val base: String) : DefaultHandler() {
     private val title = StringBuilder()
     private val show = StringBuilder()
     private val imageText = StringBuilder()
+    private val description = StringBuilder()
+    private val encoded = StringBuilder()
+    private val summary = StringBuilder()
     private var audio: String? = null
     private val seen = HashSet<String>()
 
@@ -283,6 +293,11 @@ internal class FeedReader(private val base: String) : DefaultHandler() {
         return names.indices.all { path[start + it] == names[it] }
     }
 
+    private fun StringBuilder.appendLimited(ch: CharArray, start: Int, length: Int) {
+        val room = Catalog.MAXIMUM_NOTES - this.length
+        if (room > 0) append(ch, start, minOf(length, room))
+    }
+
     private fun parent(): String? = if (path.size >= 2) path[path.size - 2] else null
 
     private fun resolve(text: String): String? = try {
@@ -300,6 +315,7 @@ internal class FeedReader(private val base: String) : DefaultHandler() {
         if (endsWith("channel", "itunes:image")) attributes.getValue("href")?.let { coverURL = imageURL(it) }
         if (name == "item") {
             title.setLength(0); guid.setLength(0); dateText.setLength(0); audio = null
+            description.setLength(0); encoded.setLength(0); summary.setLength(0)
         }
         if (name == "enclosure" && parent() == "item") {
             attributes.getValue("url")?.let { link -> resolve(link)?.let { audio = it } }
@@ -310,6 +326,10 @@ internal class FeedReader(private val base: String) : DefaultHandler() {
         if (endsWith("channel", "image", "url")) imageText.append(ch, start, length)
         if (endsWith("item", "guid")) guid.append(ch, start, length)
         if (endsWith("item", "pubDate")) dateText.append(ch, start, length)
+        // Shownotes: description, anders content:encoded, anders itunes:summary.
+        if (endsWith("item", "description")) description.appendLimited(ch, start, length)
+        if (endsWith("item", "content:encoded")) encoded.appendLimited(ch, start, length)
+        if (endsWith("item", "itunes:summary")) summary.appendLimited(ch, start, length)
         if (path.lastOrNull() != "title") return
         when (parent()) {
             "channel" -> show.append(ch, start, length)
@@ -331,6 +351,7 @@ internal class FeedReader(private val base: String) : DefaultHandler() {
                     guid = identifier.ifEmpty { null },
                     feedURL = base,
                     published = FeedDates.parse(dateText.toString().trim()),
+                    notes = listOf(description, encoded, summary).map { it.toString().trim() }.firstOrNull { it.isNotEmpty() },
                 )
             )
         }

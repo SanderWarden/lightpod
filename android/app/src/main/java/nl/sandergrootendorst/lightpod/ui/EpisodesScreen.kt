@@ -20,10 +20,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +47,10 @@ import nl.sandergrootendorst.lightpod.Message
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.description
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 
 /** De inhoud is hooguit 520 punten breed, zoals op iOS (voor tablets). */
 fun Modifier.content(): Modifier = widthIn(max = 520.dp).fillMaxWidth()
@@ -110,36 +111,14 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(24.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, if (centered) Alignment.CenterVertically else Alignment.Top),
+            verticalArrangement = if (centered) Arrangement.Center else Arrangement.Top,
         ) {
             if (invitation) {
                 item { AddPodcastsInvitation(onAddPodcasts) }
             } else {
-                item {
-                    Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.recent_episodes),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
-                        IconButton(
-                            onClick = { library.toggleRefresh() },
-                            enabled = library.refreshing || library.follows.isNotEmpty(),
-                            colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = secondary(0.12f),
-                                contentColor = MaterialTheme.colorScheme.onBackground,
-                                disabledContainerColor = secondary(0.06f),
-                            ),
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh, contentDescription = label)
-                        }
-                    }
-                }
+                // De verversknop staat in de kop bovenaan (Ralfs ontwerp).
                 if (library.refreshing) {
                     item { Progress(stringResource(R.string.checking_for_new_episodes)) }
                 }
@@ -147,15 +126,11 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                     item { Progress(stringResource(R.string.loading_library)) }
                 } else {
                     items(recent.rows, key = { "recent:" + it.id }) { episode ->
-                        Column(Modifier.content()) {
-                            // Wegvegen of de prullenbak haalt hem uit deze lijst (sinds iOS 21645f8).
-                            val removeRecent = { playback.removeFromRecent(episode) }
-                            SwipeToRemove(stringResource(R.string.remove_from_recent), removeRecent) {
-                                EpisodeRow(episode, playback, library, removeRecent = removeRecent, select = { selected ->
-                                    playback.select(selected, library.nextRecent(library.listDate))
-                                })
-                            }
-                            HorizontalDivider(Modifier.padding(top = 8.dp))
+                        Box(Modifier.content()) {
+                            // Dismiss achter de regel haalt hem uit deze lijst (sinds iOS 21645f8).
+                            EpisodeRow(episode, playback, library, removeRecent = { playback.removeFromRecent(episode) }, select = { selected ->
+                                playback.select(selected, library.nextRecent(library.listDate))
+                            })
                         }
                     }
                     if (recent.more) {
@@ -165,7 +140,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                                     onClick = { recent.pages += 1 },
                                     enabled = recent.pages <= (recent.rows.size + 49) / 50,
                                     colors = ButtonDefaults.textButtonColors(contentColor = Mint),
-                                ) { Text(stringResource(R.string.show_more_episodes)) }
+                                ) { Text(stringResource(R.string.show_more_episodes), fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                             }
                         }
                     } else if (recent.rows.isEmpty()) {
@@ -175,19 +150,22 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             }
             // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
             if (library.saved.isNotEmpty()) {
+                // Een kleine kop met het aantal; Remove achter de regel verwijdert de download.
                 item {
-                    Text(
-                        stringResource(R.string.downloads),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.content().padding(top = 16.dp),
-                    )
+                    Row(Modifier.content().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.downloads),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        Text(library.saved.size.toString(), fontSize = 12.sp, color = MetaGray)
+                    }
                 }
                 items(library.saved, key = { "download:" + it.id }) { episode ->
-                    SwipeToRemove(stringResource(R.string.remove_download), { library.startRemove(episode) }, Modifier.content()) {
-                        Box(Modifier.padding(vertical = 8.dp)) {
-                            EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, library.nextDownload) })
-                        }
+                    Box(Modifier.content()) {
+                        EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, library.nextDownload) })
                     }
                 }
             }

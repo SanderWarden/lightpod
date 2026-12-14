@@ -7,7 +7,6 @@
     <string name="loading_library">Loading library…</string>
 
     <!-- Episodes -->
-    <string name="recent_episodes">Recent Episodes</string>
     <string name="check_for_new_episodes">Check for new episodes</string>
     <string name="stop_refreshing">Stop refreshing</string>
     <string name="checking_for_new_episodes">Checking for new episodes…</string>
@@ -26,6 +25,16 @@
     <string name="playback_position">Playback position</string>
     <string name="couldnt_play_episode">Couldn’t play episode</string>
     <string name="retry">Retry</string>
+    <string name="open_player">Open player</string>
+    <string name="close_player">Close player</string>
+    <string name="show_notes">Show notes</string>
+    <string name="close_notes">Close show notes</string>
+    <string name="episode_actions">Episode actions</string>
+    <string name="playlist">Playlist</string>
+    <string name="download">Download</string>
+    <string name="remove">Remove</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="in_playlist">In playlist</string>
 
     <!-- Slaaptimer -->
     <string name="sleep_timer">Sleep timer</string>
