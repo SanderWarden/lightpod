@@ -223,13 +223,14 @@ private fun AddPodcastsInvitation(onClick: () -> Unit) {
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(LightpodIcons.Add, contentDescription = null, tint = Mint, modifier = Modifier.size(32.dp))
+                // Mint op 60%, wat rustiger (iOS 0497cbe).
+                Icon(LightpodIcons.Add, contentDescription = null, tint = Mint.copy(alpha = 0.6f), modifier = Modifier.size(32.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     stringResource(R.string.add_podcasts),
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Mint,
+                    color = Mint.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center,
                 )
             }
