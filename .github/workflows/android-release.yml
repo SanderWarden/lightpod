@@ -37,7 +37,7 @@ jobs:
           cache: gradle
 
       - name: Unittests
-        run: ./gradlew --no-daemon testReleaseUnitTest
+        run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Uploadsleutel klaarzetten
         env:
