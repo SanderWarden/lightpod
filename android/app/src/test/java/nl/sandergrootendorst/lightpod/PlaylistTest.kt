@@ -27,7 +27,7 @@ class PlaylistTest {
     private val fourth = episodes[3]
 
     private fun library(archive: EpisodeArchive = EpisodeArchive(JdbcSql())): Library {
-        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Default)
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), Fixtures.downloads(), io = Dispatchers.Default)
         runBlocking { library.loadIfNeeded() }
         return library
     }

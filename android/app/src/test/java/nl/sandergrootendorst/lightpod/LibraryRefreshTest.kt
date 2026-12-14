@@ -24,7 +24,7 @@ class LibraryRefreshTest {
     private fun library(feeds: List<String>): Library {
         val archive = EpisodeArchive(JdbcSql())
         for (url in feeds) archive.setFollowed(true, FollowedPodcast(url, url, emptyList()))
-        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), Dispatchers.Default)
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), Fixtures.downloads(), io = Dispatchers.Default)
         runBlocking { library.loadIfNeeded() }
         return library
     }

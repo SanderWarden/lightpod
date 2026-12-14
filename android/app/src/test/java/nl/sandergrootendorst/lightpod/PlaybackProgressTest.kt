@@ -245,7 +245,7 @@ class PlaybackProgressTest {
 
     @Test
     fun endOfEpisodeStopsWithoutGoingOnInThePlaylist() = runBlocking {
-        val library = Library(archive, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), kotlinx.coroutines.Dispatchers.Default)
+        val library = Library(archive, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), Fixtures.downloads(), io = kotlinx.coroutines.Dispatchers.Default)
         library.loadIfNeeded()
         library.togglePlaylist(first)
         library.togglePlaylist(second)

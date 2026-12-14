@@ -11,6 +11,8 @@ fun Message.text(): String = when (this) {
     is Message.LibraryUnavailable -> stringResource(R.string.library_unavailable, detail)
     is Message.RefreshFailed -> stringResource(R.string.refresh_failed, title)
     is Message.Error -> detail
+    is Message.DownloadFailed -> stringResource(R.string.download_failed, title)
+    Message.DownloadNotRemoved -> stringResource(R.string.download_not_removed)
     Message.PlaylistNotSaved -> stringResource(R.string.playlist_not_saved)
     Message.HistoryNotSaved -> stringResource(R.string.history_not_saved)
     Message.PositionNotRestored -> stringResource(R.string.position_not_restored)

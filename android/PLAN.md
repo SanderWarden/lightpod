@@ -274,6 +274,18 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 ### Fase 4: downloads en hoesjes
 
 - Downloaden en verwijderen, de lijst Downloads op Episodes, een gedownloade aflevering afspelen, "Downloaded (n)", de cache voor hoesjes en het uitsluiten van back-ups.
+- Uitgewerkt (december 2026), naar `AudioCache.swift` en `Catalog.swift` van iOS-stand `86c484e`:
+  - Downloaden gebeurt in de app zelf (`HttpURLConnection`, hoofdstuk 3 punt 7). Alleen antwoord 200 telt. De audio gaat eerst naar een tijdelijk bestand in de cache, en pas als alles binnen is naar de map `Podcasts` in de opslag van de app. De naam is de SHA-256 van de audiolink plus de extensie (anders `mp3`). Lukt het opslaan in de lijst niet, dan gaat het bestand weer weg.
+  - Verwijderen zet het bestand eerst opzij. Lukt het weghalen uit de lijst niet, dan komt het terug; anders is het echt weg.
+  - Bij het opstarten verdwijnen downloads waarvan het bestand ontbreekt uit de lijst (`availableDownloads`).
+  - Elke afleveringsregel heeft de downloadknop (een wieltje tijdens downloaden, daarna een mint pijltje "Downloaded") en de prullenbak "Remove download", die uit staat zonder download. Dezelfde TalkBack-labels als iOS.
+  - Episodes toont onder Recent Episodes alle downloads, nieuwste eerst (`a1a3bff`). De podcastpagina heeft de schakelaar "All Episodes / Downloaded (n)" als er downloads van die podcast zijn. Die schakelaar is zelf getekend, net als de schuifbalk.
+  - Een gedownloade aflevering speelt van het toestel (`file:`, alleen de processor wakker); de rest wordt gestreamd.
+  - Nieuw, omdat Android het anders niet doet: doorverwijzingen van `http` naar `https` worden gevolgd, bij downloaden, hoesjes en streamen. iOS doet dat vanzelf.
+  - Hoesjes: zoals `Catalog.thumbnail`, hooguit 2 MB, verkleind tot 160 pixels, als PNG in de cache. Ze worden klaargezet bij verversen en bij het openen van een podcast. **Let op:** sinds `f9a91c4` toont de iOS-app ze nergens meer (geen kaart en geen hoesje bij Now Playing), maar haalt ze wel op. Android doet hetzelfde. Sander: weghalen in beide, of weer tonen?
+  - Back-up: alleen de database en de instellingen (`res/xml/data_extraction_rules.xml` vanaf Android 12, `backup_rules.xml` daarvoor). Downloads en cache gaan niet mee.
+  - Foutmeldingen met dezelfde zinnen als iOS: "Couldn’t download “…”. Try again." en "Couldn’t remove the download."
+  - Unittests (`DownloadsTest`) met een kleine webserver op de bouw-pc en verzonnen audio: bestandsnaam, gelukt, doorverwijzing, alleen 200, databasefout bij downloaden en verwijderen, ontbrekende bestanden na herstart, volgorde, `downloads(for:)` (ook oude downloads zonder feed), afspelen van het toestel, en de grenzen van hoesjes (2 MB, 160 pixels). Het verkleinen zelf (Androids `BitmapFactory`) is alleen op de telefoon te testen.
 - **Klaar als:**
   - een download in vliegtuigmodus afspeelt;
   - verwijderen het bestand echt weghaalt.
@@ -325,7 +337,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
   - het opslaan na 5 minuten op de achtergrond gebruikt een `PlayerMessage` van ExoPlayer op die plek, de tegenhanger van `addBoundaryTimeObserver`;
   - de schuifbalk is zelf getekend (een dunne lijn met een ronde witte knop, zoals een iOS-slider), niet de standaardbalk van Material.
-- `a1a3bff` is in dezelfde PR nagebouwd: blijven op het tabblad na kiezen, "Couldn’t play episode" en Retry, en de tijdmeting (`StartupTrace`, met Androids `Trace` in plaats van `OSSignposter`). Alle downloads tonen komt met de downloads in fase 4.
+- `a1a3bff` is in dezelfde PR nagebouwd: blijven op het tabblad na kiezen, "Couldn’t play episode" en Retry, en de tijdmeting (`StartupTrace`, met Androids `Trace` in plaats van `OSSignposter`). Alle downloads tonen is in fase 4 gekomen.
 - `181c08d`, `f9a91c4` en `86c484e` zijn ook in die PR nagebouwd:
   - de slaaptimer in `Playback` (`SleepTimer`). Hij kijkt op de klok in plaats van één keer te wachten. Liep hij af terwijl de telefoon sliep, dan vervalt hij bij de volgende keer afspelen, net als op iOS;
   - de kaart op Episodes, de kop op Podcasts en de grote titels zijn weg;

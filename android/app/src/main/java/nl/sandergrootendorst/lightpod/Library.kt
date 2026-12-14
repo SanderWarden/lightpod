@@ -15,14 +15,77 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URI
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.UUID
 
-// Tegenhanger van Library in AudioCache.swift: volgen, verversen en de playlist.
-// Downloads komen in fase 4.
+// Tegenhanger van Library en Downloads in AudioCache.swift: volgen, verversen, de playlist,
+// downloads en hoesjes.
+
+/**
+ * Waar downloads staan (Downloads.location op iOS): in [directory] (de map Podcasts in de opslag van
+ * de app), met als naam de SHA-256 van de audiolink plus de extensie uit de link, of mp3.
+ * [temporary] is de plek voor halve downloads en voor het verwijderen (URL.temporaryDirectory op iOS).
+ */
+class Downloads(val directory: File, private val temporary: File) {
+    fun location(url: String): File = File(directory, name(url))
+
+    /** Haalt de audio op: eerst naar een tijdelijk bestand, en pas als alles binnen is naar [location]. */
+    suspend fun fetch(url: String): File {
+        temporary.mkdirs()
+        val part = File(temporary, UUID.randomUUID().toString())
+        try {
+            Catalog.save(url, part)
+            val target = location(url)
+            directory.mkdirs()
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            return target
+        } finally {
+            part.delete()
+        }
+    }
+
+    /** Zet een download opzij, zodat hij terug kan als de database niet meewerkt. */
+    fun stage(file: File): File {
+        temporary.mkdirs()
+        val staging = File(temporary, UUID.randomUUID().toString())
+        Files.move(file.toPath(), staging.toPath())
+        return staging
+    }
+
+    fun restore(staging: File, file: File) {
+        Files.move(staging.toPath(), file.toPath())
+    }
+
+    companion object {
+        fun name(url: String): String {
+            val key = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+            return key + "." + extension(url).ifEmpty { "mp3" }
+        }
+
+        /** Zoals URL.pathExtension op iOS: de extensie van het laatste deel van het pad, zonder ? of #. */
+        fun extension(url: String): String {
+            val path = try {
+                URI(url).path
+            } catch (_: Exception) {
+                null
+            } ?: return ""
+            val last = path.trimEnd('/').substringAfterLast('/')
+            val dot = last.lastIndexOf('.')
+            return if (dot <= 0 || dot == last.length - 1) "" else last.substring(dot + 1)
+        }
+    }
+}
 
 class Library(
     val archive: EpisodeArchive,
     private val scope: CoroutineScope,
+    private val downloads: Downloads,
+    private val covers: Covers? = null,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     var follows by mutableStateOf<List<FollowedPodcast>>(emptyList())
@@ -44,24 +107,203 @@ class Library(
     /** Het moment waarop de lijsten gelden; wordt bijgewerkt bij openen van de app en wisselen van tabblad (listDate op iOS). */
     var listDate by mutableLongStateOf(System.currentTimeMillis())
 
+    /** Alle downloads, nieuwste eerst (library.saved op iOS). */
+    var saved by mutableStateOf<List<Episode>>(emptyList())
+        private set
+    var savedIDs by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Afleveringen die nu gedownload of verwijderd worden: dan draait het wieltje. */
+    var busy by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** De hoesjes die al in de cache staan (bestandsnamen, zie Catalog.coverName). */
+    var availableCovers by mutableStateOf<Set<String>>(emptySet())
+        private set
+    private val pendingCovers = HashSet<String>()
+
+    // Zoals op iOS: per feed de downloads in volgorde van downloaden, en apart de oude downloads
+    // zonder feed (die Android zelf niet maakt, maar die de regels van iOS wel kennen).
+    private val downloadsByFeed = HashMap<String, MutableList<Episode>>()
+    private val legacyByShow = HashMap<String, MutableList<Episode>>()
+    private val legacyByID = HashMap<String, Episode>()
+    private val downloadOrder = HashMap<String, Int>()
+    private var nextOrder = 0
+
+    /** Gaat omhoog bij elke wijziging in de downloads, zodat het scherm downloads(for:) opnieuw vraagt. */
+    private var downloadsVersion by mutableIntStateOf(0)
+
     private var loading = false
 
     suspend fun loadIfNeeded() {
         if (isLoaded || loading) return
         loading = true
-        val restored: List<Episode>
+        val restored: Pair<List<Episode>, List<Episode>>
+        val available: List<Episode>
         try {
             follows = withContext(io) { archive.start() }
-            restored = withContext(io) { archive.restoreCollections() }.second
+            restored = withContext(io) { archive.restoreCollections() }
+            available = withContext(io) {
+                // Ontbrekende bestanden (bijvoorbeeld na het wissen van de opslag) uit de lijst halen.
+                val found = availableDownloads(restored.first)
+                val names = found.mapTo(HashSet()) { it.id }
+                for (missing in restored.first) {
+                    if (missing.id !in names) archive.removeItem(missing.id, EpisodeArchive.Collection.Downloads)
+                }
+                found
+            }
+        } catch (error: CancellationException) {
+            loading = false
+            throw error
         } catch (error: Exception) {
             message = Message.LibraryUnavailable(error.description)
             loading = false
             return
         }
-        playlist = restored
-        playlistIDs = restored.mapTo(HashSet()) { it.id }
+        saved = available
+        savedIDs = available.mapTo(HashSet()) { it.id }
+        playlist = restored.second
+        playlistIDs = restored.second.mapTo(HashSet()) { it.id }
+        for (item in available.asReversed()) indexDownload(item)
+        downloadsVersion += 1
         isLoaded = true
         loading = false
+    }
+
+    /** Alleen de downloads waarvan het bestand er nog is (availableDownloads op iOS). */
+    private fun availableDownloads(entries: List<Episode>): List<Episode> {
+        if (entries.isEmpty()) return entries
+        val names = downloads.directory.list()?.toHashSet()
+        return if (names != null) entries.filter { Downloads.name(it.url) in names }
+        else entries.filter { downloads.location(it.url).exists() }
+    }
+
+    private fun indexDownload(episode: Episode) {
+        nextOrder += 1
+        downloadOrder[episode.id] = nextOrder
+        val feed = episode.feedURL
+        if (feed != null) {
+            downloadsByFeed.getOrPut(feed) { mutableListOf() }.add(episode)
+        } else {
+            legacyByShow.getOrPut(episode.show) { mutableListOf() }.add(episode)
+            legacyByID[episode.id] = episode
+        }
+    }
+
+    /** De downloads van één podcast, nieuwste eerst: voor de schakelaar "Downloaded (n)". */
+    fun downloads(feed: String?, name: String, episodes: List<Episode>): List<Episode> {
+        downloadsVersion // Compose tekent opnieuw als de downloads veranderen.
+        val known = feed?.let { downloadsByFeed[it] }.orEmpty()
+        if (legacyByID.isEmpty()) return known.asReversed().toList()
+        val result = known.toMutableList()
+        val seen = known.mapTo(HashSet()) { it.id }
+        if (name.isNotEmpty()) {
+            for (item in legacyByShow[name].orEmpty()) if (seen.add(item.id)) result.add(item)
+        }
+        for (episode in episodes) {
+            val item = legacyByID[episode.id]
+            if (item != null && seen.add(item.id)) result.add(item)
+        }
+        return result.sortedByDescending { downloadOrder[it.id] ?: 0 }
+    }
+
+    /** Voor de downloadknop. Loopt in de bibliotheek zelf, zodat hij doorgaat als de regel van het scherm verdwijnt. */
+    fun startDownload(episode: Episode) {
+        scope.launch { download(episode) }
+    }
+
+    /** Voor de prullenbak. */
+    fun startRemove(episode: Episode) {
+        scope.launch { remove(episode) }
+    }
+
+    /**
+     * Zoals Library.download op iOS: alleen bij antwoord 200, eerst naar een tijdelijk bestand, dan
+     * in de lijst downloads. Lukt het opslaan in de database niet, dan gaat het bestand weer weg.
+     */
+    suspend fun download(episode: Episode, now: Long = System.currentTimeMillis()) {
+        if (episode.id in savedIDs || episode.id in busy) return
+        busy = busy + episode.id
+        try {
+            val item = episode.copy(firstSeen = episode.firstSeen ?: now)
+            withContext(io) {
+                val target = downloads.fetch(episode.url)
+                try {
+                    archive.insertItem(item, EpisodeArchive.Collection.Downloads)
+                } catch (error: Exception) {
+                    target.delete()
+                    throw error
+                }
+            }
+            savedIDs = savedIDs + episode.id
+            saved = listOf(item) + saved
+            indexDownload(item)
+            downloadsVersion += 1
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            message = Message.DownloadFailed(episode.title)
+        } finally {
+            busy = busy - episode.id
+        }
+    }
+
+    /**
+     * Zoals Library.remove op iOS: het bestand gaat eerst naar een tijdelijke plek. Lukt het weghalen uit
+     * de database niet, dan komt het bestand terug; anders wordt het echt verwijderd.
+     */
+    suspend fun remove(episode: Episode) {
+        if (episode.id in busy) return
+        busy = busy + episode.id
+        try {
+            withContext(io) {
+                val file = downloads.location(episode.url)
+                val staging = if (file.exists()) downloads.stage(file) else null
+                try {
+                    archive.removeItem(episode.id, EpisodeArchive.Collection.Downloads)
+                } catch (error: Exception) {
+                    staging?.let { downloads.restore(it, file) }
+                    throw error
+                }
+                staging?.delete()
+            }
+            saved.firstOrNull { it.id == episode.id }?.let { item ->
+                val feed = item.feedURL
+                if (feed != null) {
+                    downloadsByFeed[feed]?.removeAll { it.id == item.id }
+                } else {
+                    legacyByShow[item.show]?.removeAll { it.id == item.id }
+                    legacyByID.remove(item.id)
+                }
+                downloadOrder.remove(item.id)
+                downloadsVersion += 1
+            }
+            savedIDs = savedIDs - episode.id
+            saved = saved.filter { it.id != episode.id }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            message = Message.DownloadNotRemoved
+        } finally {
+            busy = busy - episode.id
+        }
+    }
+
+    /**
+     * Zet het hoesje van een podcast klaar in de cache (prepareCover op iOS): hooguit 2 MB downloaden,
+     * verkleinen tot 160 pixels en als PNG bewaren. Per hoesje één tegelijk; een bestaand hoesje wordt
+     * niet opnieuw opgehaald.
+     */
+    fun prepareCover(url: String?) {
+        val covers = covers ?: return
+        if (url == null || !pendingCovers.add(url)) return
+        scope.launch {
+            try {
+                withContext(io) { covers.thumbnail(url) }?.let { availableCovers = availableCovers + it }
+            } finally {
+                pendingCovers.remove(url)
+            }
+        }
     }
 
     private val changingPlaylist = HashSet<String>()
@@ -171,7 +413,10 @@ class Library(
             val host = host(url)
             if (pending[host]?.isNotEmpty() == true) hosts.add(host)
             if (result.failed) message = Message.RefreshFailed(result.podcast.title)
-            result.feed?.let { batches.add(url to it) }
+            result.feed?.let {
+                batches.add(url to it)
+                if (!stop.isCancelled) prepareCover(it.cover)
+            }
             if (batches.size == 5) {
                 commitRefresh(batches.toList())
                 batches.clear()

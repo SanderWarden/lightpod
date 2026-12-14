@@ -1,6 +1,7 @@
 package nl.sandergrootendorst.lightpod.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -159,6 +160,20 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 }
             } else if (recent.rows.isEmpty()) {
                 item { Text(stringResource(R.string.recent_empty), color = Secondary, modifier = Modifier.content()) }
+            }
+        }
+        // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
+        if (library.saved.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.downloads),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.content().padding(top = 16.dp),
+                )
+            }
+            items(library.saved, key = { "download:" + it.id }) { episode ->
+                Box(Modifier.content().padding(vertical = 8.dp)) { EpisodeRow(episode, playback, library, select = playback::select) }
             }
         }
         library.message?.let { message ->

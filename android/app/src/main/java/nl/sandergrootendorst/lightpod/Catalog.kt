@@ -3,6 +3,7 @@ package nl.sandergrootendorst.lightpod
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -10,6 +11,8 @@ import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -21,10 +24,11 @@ import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import javax.xml.parsers.SAXParserFactory
 
-// Tegenhanger van Catalog.swift: zoeken in Apple's podcastdirectory en RSS-feeds lezen.
-// Hoesjes (thumbnail) komen in een latere stap.
+// Tegenhanger van Catalog.swift: zoeken in Apple's podcastdirectory, RSS-feeds lezen, hoesjes
+// ophalen en (voor Library.download) audio downloaden.
 
 /** Eén aflevering. Datums in milliseconden sinds 1970; [url] (de audiolink) is de sleutel. */
 data class Episode(
@@ -137,6 +141,79 @@ object Catalog {
 
     fun coverName(url: String): String =
         "cover-" + MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".png"
+
+    /** Hoesjes groter dan dit worden niet gedownload (CoverTransfer.maximumBytes op iOS). */
+    const val MAXIMUM_COVER_BYTES = 2 * 1024 * 1024
+
+    /** Haalt een hoesje op, hooguit 2 MB (CoverTransfer.load op iOS). Groter of een fout: een IOException. */
+    suspend fun cover(url: String): ByteArray = transfer(url) { connection ->
+        val status = connection.responseCode
+        if (status !in 200..299) throw HttpStatusException(status)
+        if (connection.contentLengthLong > MAXIMUM_COVER_BYTES) throw IOException("Cover too large")
+        connection.inputStream.use { limited(it, MAXIMUM_COVER_BYTES) }
+    }
+
+    /** Leest alles, maar stopt met een fout zodra het meer dan [maximum] bytes wordt. */
+    fun limited(input: InputStream, maximum: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return output.toByteArray()
+            if (count > maximum - output.size()) throw IOException("Cover too large")
+            output.write(buffer, 0, count)
+        }
+    }
+
+    /** Downloadt audio naar [file] (URLSession.download op iOS). Alleen antwoord 200 telt. */
+    suspend fun save(url: String, file: File): Unit = transfer(url) { connection ->
+        val status = connection.responseCode
+        if (status != 200) throw HttpStatusException(status)
+        connection.inputStream.use { input -> file.outputStream().use { input.copyTo(it, 64 * 1024) } }
+    }
+
+    /**
+     * Zoals [request], maar volgt doorverwijzingen ook van http naar https en terug, zoals URLSession
+     * op iOS doet (HttpURLConnection doet dat zelf niet). Hooguit 10 keer.
+     */
+    private suspend fun <T> transfer(url: String, read: (HttpURLConnection) -> T): T =
+        withContext(Dispatchers.IO) {
+            val current = AtomicReference<HttpURLConnection?>(null)
+            val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    current.get()?.disconnect()
+                }
+            }
+            try {
+                var link = URL(url)
+                var hops = 0
+                while (true) {
+                    val connection = link.openConnection() as HttpURLConnection
+                    current.set(connection)
+                    ensureActive()
+                    connection.instanceFollowRedirects = false
+                    connection.useCaches = false
+                    connection.connectTimeout = 60_000
+                    connection.readTimeout = 60_000
+                    connection.setRequestProperty("User-Agent", USER_AGENT)
+                    val status = connection.responseCode
+                    val location = if (status in 300..399) connection.getHeaderField("Location") else null
+                    if (location == null || hops == 10) return@withContext read(connection)
+                    val next = URL(link, location)
+                    if (next.protocol != "http" && next.protocol != "https") throw IOException("Unsupported redirect")
+                    connection.disconnect()
+                    link = next
+                    hops += 1
+                }
+                @Suppress("UNREACHABLE_CODE")
+                throw IllegalStateException()
+            } finally {
+                watcher.cancel()
+                current.get()?.disconnect()
+            }
+        }
 
     // HttpURLConnection reageert zelf niet op het stoppen van een coroutine. Daarom verbreekt een
     // wachter de verbinding zodra het verzoek wordt afgebroken (bijvoorbeeld met de stopknop).

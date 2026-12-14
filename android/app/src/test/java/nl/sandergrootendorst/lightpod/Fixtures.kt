@@ -43,4 +43,10 @@ ${items.joinToString("\n")}
     )
 
     const val DAY = 24L * 60 * 60 * 1000
+
+    /** Een lege map voor downloads, alleen voor deze test. */
+    fun downloads(): Downloads {
+        val root = java.nio.file.Files.createTempDirectory("lightpod").toFile().apply { deleteOnExit() }
+        return Downloads(java.io.File(root, "Podcasts"), java.io.File(root, "Transfers"))
+    }
 }

@@ -15,6 +15,9 @@ import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.PlayerMessage
 import android.os.Looper
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
@@ -45,6 +48,13 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
         // Alleen wakker houden zolang er iets speelt; Media3 laat dit bij pauze zelf los.
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .setLoadControl(PausedLoadControl())
+        // Doorverwijzingen van http naar https (en terug) volgen, zoals AVPlayer op iOS. Media3 doet dat
+        // standaard niet, terwijl audiolinks van podcasts vaak via zo'n doorverwijzing lopen.
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true))
+            )
+        )
         .setSeekBackIncrementMs(15_000)
         .setSeekForwardIncrementMs(15_000)
         .build()
@@ -80,11 +90,11 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
             .send()
     }
 
-    override fun load(episode: Episode, startMs: Long) {
-        // Een gedownloade aflevering (fase 4) speelt van het toestel: dan hoeft alleen de processor aan te blijven.
-        exo.setWakeMode(if (episode.url.startsWith("file:")) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+    override fun load(episode: Episode, uri: String, startMs: Long) {
+        // Een gedownloade aflevering speelt van het toestel: dan hoeft alleen de processor aan te blijven.
+        exo.setWakeMode(if (uri.startsWith("file:")) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
         val metadata = MediaMetadata.Builder().setTitle(episode.title).setArtist(episode.show).build()
-        val item = MediaItem.Builder().setMediaId(episode.id).setUri(episode.url).setMediaMetadata(metadata).build()
+        val item = MediaItem.Builder().setMediaId(episode.id).setUri(uri).setMediaMetadata(metadata).build()
         exo.setMediaItem(item, startMs)
         exo.prepare()
     }
