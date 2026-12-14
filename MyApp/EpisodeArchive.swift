@@ -130,6 +130,42 @@ actor EpisodeArchive {
         return (downloads, playlist)
     }
 
+    func playlistOrder() throws -> [URL] {
+        let query = try Statement(database(), "SELECT audio FROM collection_items WHERE collection='playlist' ORDER BY ordinal")
+        var result: [URL] = []
+        while try query.step() {
+            if let text = query.text(0), let url = URL(string: text) { result.append(url) }
+        }
+        return result
+    }
+
+    func orderPlaylist(_ ids: [URL]) throws {
+        let db = try database()
+        try transaction(db) {
+            let query = try Statement(db, "SELECT audio,ordinal FROM collection_items WHERE collection='playlist' ORDER BY ordinal")
+            var slots: [Int64] = []
+            var originals: [String: Int64] = [:]
+            let requested = Set(ids.map(\.absoluteString))
+            while try query.step() {
+                guard let audio = query.text(0), requested.contains(audio) else { continue }
+                let slot = sqlite3_column_int64(query.handle, 1)
+                slots.append(slot)
+                originals[audio] = slot
+            }
+            let existing = ids.compactMap { originals[$0.absoluteString] }
+            let update = try Statement(db, "UPDATE collection_items SET ordinal=? WHERE ordinal=? AND collection='playlist'")
+            // Temporarily free occupied slots to keep the shared primary key unique.
+            for (old, new) in zip(existing, slots) where old != new {
+                try update.bind([String(-old), String(old)])
+                try update.step()
+            }
+            for (old, new) in zip(existing, slots) where old != new {
+                try update.bind([String(new), String(-old)])
+                try update.step()
+            }
+        }
+    }
+
     @discardableResult func insertItem(_ item: Episode, in collection: Collection) throws -> Int {
         let db = try database()
         let write = try Statement(db, "INSERT OR IGNORE INTO collection_items(collection,audio,payload) VALUES(?,?,?)")

@@ -110,6 +110,35 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
 
     private var changingPlaylist = Set<URL>()
 
+    private var orderWrite: Task<Void, Never>?
+    private var orderRevision = 0
+
+    func reorderPlaylist(_ ordered: [Episode]) {
+        let ids = ordered.map(\.id)
+        guard ids != playlist.map(\.id) else { return }
+        playlist = ordered
+        orderRevision += 1
+        let revision = orderRevision
+        let previous = orderWrite
+        orderWrite = Task {
+            await previous?.value
+            do { try await archive.orderPlaylist(ids) }
+            catch {
+                message = "Couldn’t save your playlist order."
+                if revision == orderRevision, let stored = try? await archive.playlistOrder(), revision == orderRevision {
+                    let ranks = Dictionary(uniqueKeysWithValues: stored.enumerated().map { ($1, $0) })
+                    playlist.sort { ranks[$0.id, default: .max] < ranks[$1.id, default: .max] }
+                }
+            }
+            if revision == orderRevision { orderWrite = nil }
+        }
+    }
+
+    func removeFromPlaylist(_ episode: Episode) async {
+        guard playlistIDs.contains(episode.id) else { return }
+        await togglePlaylist(episode)
+    }
+
     func togglePlaylist(_ episode: Episode) async {
         guard changingPlaylist.insert(episode.id).inserted else { return }
         defer { changingPlaylist.remove(episode.id) }

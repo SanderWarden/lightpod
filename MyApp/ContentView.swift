@@ -67,6 +67,8 @@ struct ContentView: View {
         }
     }
 
+    @State private var playlistEditMode: EditMode = .inactive
+
     private var header: some View {
         HStack(spacing: 8) {
             Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlists")
@@ -74,6 +76,9 @@ struct ContentView: View {
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
+            if destination == .playlist && library.playlist.count > 1 {
+                EditButton().environment(\.editMode, $playlistEditMode)
+            }
             if destination == .episodes {
                 let enabled = library.refreshing || !library.follows.isEmpty
                 Button {
@@ -126,10 +131,20 @@ struct ContentView: View {
                     .listRowSeparator(.hidden)
             }
             ForEach(library.playlist) { episode in
-                EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
                     playback.playFromPlaylist(selected, library: library)
                 }
             }
+            .onMove { offsets, destination in
+                var ordered = library.playlist
+                ordered.move(fromOffsets: offsets, toOffset: destination)
+                library.reorderPlaylist(ordered)
+            }
+        }
+        .environment(\.editMode, $playlistEditMode)
+        .onDisappear { playlistEditMode = .inactive }
+        .onChange(of: library.playlist.count) { _, count in
+            if count < 2 { playlistEditMode = .inactive }
         }
         .listStyle(.plain)
         .frame(maxWidth: 568)
@@ -290,6 +305,7 @@ private struct ListenButton: ButtonStyle {
 // "downloaded" and "in playlist". Tapping plays, or pauses what's playing. Swiping left shows Playlist and
 // Download (or Remove for a download); in Recent Episodes also Dismiss, which takes it out of that list.
 private struct EpisodeRow: View {
+    var inPlaylist = false
     var podcastDetail = false
     var removeRecent: (() -> Void)?
     let playback: Playback
@@ -347,7 +363,12 @@ private struct EpisodeRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: inPlaylist) {
+            if inPlaylist {
+                Button(role: .destructive) { Task { await library.removeFromPlaylist(episode) } } label: {
+                    Label("Remove from playlist", systemImage: "text.badge.minus")
+                }
+            }
             if let removeRecent {
                 Button(role: .destructive, action: removeRecent) {
                     Label("Dismiss", systemImage: "xmark")
@@ -365,10 +386,12 @@ private struct EpisodeRow: View {
                 .tint(Color.lightpodAccent)
                 .disabled(busy)
             }
-            Button { Task { await library.togglePlaylist(episode) } } label: {
-                Label("Playlist", systemImage: added ? "text.badge.minus" : "text.badge.plus")
+            if !inPlaylist {
+                Button { Task { await library.togglePlaylist(episode) } } label: {
+                    Label("Playlist", systemImage: added ? "text.badge.minus" : "text.badge.plus")
+                }
+                .tint(Color.barBorder)
             }
-            .tint(Color.barBorder)
         }
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .listRowSeparatorTint(Color.rowDivider)
