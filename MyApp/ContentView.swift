@@ -10,16 +10,11 @@ struct ContentView: View {
 
     private enum Destination: Hashable { case episodes, podcasts, playlist }
     @State private var destination: Destination = .episodes
+    @State private var playerOpen = false
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlists")
-                .font(.title.bold())
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: 520, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .frame(maxWidth: .infinity)
+            header
             ZStack(alignment: .top) {
                 episodes
                     .opacity(destination == .episodes ? 1 : 0)
@@ -38,59 +33,21 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             if let episode = playback.episode {
-                VStack(spacing: 0) {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 4) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(episode.show).font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Text(episode.title).font(.subheadline.bold()).lineLimit(2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .combine)
-                        HStack(spacing: 12) {
-                            playbackStatus
-                            Spacer(minLength: 4)
-                            sleepTimerMenu
-                            if playback.playbackFailed {
-                                Button("Retry") { playback.play() }
-                                    .buttonStyle(.bordered)
-                            } else {
-                                Button { playback.rewind() } label: {
-                                    Image(systemName: "gobackward.15")
-                                        .frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Back 15 seconds")
-                                forwardButton
-                                Button { playback.toggle() } label: {
-                                    Image(systemName: playback.active ? "pause.fill" : "play.fill")
-                                        .foregroundStyle(.black)
-                                        .frame(width: 44, height: 44)
-                                        .background(.mint, in: Circle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
-                            }
-                        }
-                    }
-                    .frame(maxWidth: 520)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    PlaybackBar(playback: playback)
-                        .id(episode.id)
-                        .frame(maxWidth: 520)
-                        .padding(.horizontal, 20)
+                PlayerBar(playback: playback, episode: episode) { playerOpen = true }
+            }
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.barBorder).frame(height: 0.5)
+                HStack(spacing: 0) {
+                    tabButton("Episodes", systemImage: "tray", value: .episodes)
+                    tabButton("Shows", systemImage: "antenna.radiowaves.left.and.right", value: .podcasts)
+                    tabButton("Playlists", systemImage: "music.note.list", value: .playlist)
                 }
-                .frame(maxWidth: .infinity)
-                .background(Color(red: 0.045, green: 0.20, blue: 0.19))
+                .padding(.top, 4)
             }
-            Divider()
-            HStack(spacing: 0) {
-                tabButton("Episodes", value: .episodes)
-                tabButton("Shows", value: .podcasts)
-                tabButton("Playlists", value: .playlist)
-            }
+            .background(.black)
+        }
+        .sheet(isPresented: $playerOpen) {
+            PlayerSheet(playback: playback, library: library)
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 16, coordinateSpace: .global)
@@ -110,88 +67,73 @@ struct ContentView: View {
         }
     }
 
-    private var sleepTimerMenu: some View {
-        Menu {
-            if case let .deadline(date) = playback.sleepTimer {
-                Text("Stops at \(date.formatted(date: .omitted, time: .shortened))")
-            } else if playback.sleepTimer == .episodeEnd {
-                Text("Stops at the end of this episode")
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlists")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if destination == .episodes {
+                let enabled = library.refreshing || !library.follows.isEmpty
+                Button {
+                    library.toggleRefresh()
+                } label: {
+                    Image(systemName: library.refreshing ? "stop.fill" : "arrow.clockwise")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(enabled ? Color.white : Color.metaGray)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .accessibilityLabel(library.refreshing ? "Stop refreshing" : "Check for new episodes")
+                .help(library.refreshing ? "Stop refreshing" : "Check for new episodes")
             }
-            ForEach([15, 30, 45, 60], id: \.self) { minutes in
-                Button("\(minutes) min") { playback.setSleepTimer(minutes: minutes) }
-            }
-            Button("End of episode") { playback.stopAtEpisodeEnd() }
-            if playback.sleepTimer != nil {
-                Button("Cancel timer") { playback.cancelSleepTimer() }
-            }
-        } label: {
-            Image(systemName: playback.sleepTimer == nil ? "moon" : "moon.fill")
-                .foregroundStyle(playback.sleepTimer == nil ? Color.secondary : Color.mint)
-                .frame(width: 44, height: 44)
         }
-        .accessibilityLabel("Sleep timer")
-        .accessibilityValue(playback.sleepTimer == nil ? "Off" : "On")
+        .frame(maxWidth: 568, minHeight: 52)
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder private var playbackStatus: some View {
-        if playback.playbackFailed {
-            Text("Couldn’t play episode").font(.caption)
-        } else if playback.showsStarting {
-            Text("Starting…").font(.caption)
-        } else if let minutes = playback.remainingMinutes {
-            Text("\(minutes) min remaining").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private var forwardButton: some View {
-        Button { playback.forward() } label: {
-            Image(systemName: "goforward.15")
-                .frame(width: 44, height: 44)
-                .background(.white.opacity(0.13), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Forward 15 seconds")
-        .help("Forward 15 seconds")
-    }
-
-    private func tabButton(_ title: LocalizedStringKey, value: Destination) -> some View {
+    private func tabButton(_ title: LocalizedStringKey, systemImage: String, value: Destination) -> some View {
         let selected = destination == value
         return Button {
             listDate = .now
             destination = value
         } label: {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(selected ? .primary : .secondary)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .background(selected ? Color.teal.opacity(0.10) : .clear)
-                .overlay(alignment: .top) {
-                    if selected { Rectangle().fill(.teal).frame(height: 3) }
-                }
-                .contentShape(Rectangle())
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 20))
+                Text(title)
+                    .font(.system(size: 10, weight: selected ? .semibold : .medium))
+            }
+            .foregroundStyle(selected ? Color.lightpodAccent : Color.metaGray)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var playlist: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                if library.playlist.isEmpty {
-                    Text("Use the plus button next to an episode to add it to your playlist.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(library.playlist) { episode in
-                    EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
-                        playback.playFromPlaylist(selected, library: library)
-                    }
-                    Divider()
+        List {
+            if library.playlist.isEmpty {
+                Text("Swipe left on an episode to add it to your playlist.")
+                    .foregroundStyle(.secondary)
+                    .listRowSeparator(.hidden)
+            }
+            ForEach(library.playlist) { episode in
+                EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                    playback.playFromPlaylist(selected, library: library)
                 }
             }
-            .frame(maxWidth: 520, alignment: .leading)
-            .padding(24)
-            .frame(maxWidth: .infinity)
         }
+        .listStyle(.plain)
+        .frame(maxWidth: 568)
+        .frame(maxWidth: .infinity)
     }
 
     private var addPodcastsInvitation: some View {
@@ -201,12 +143,12 @@ struct ContentView: View {
             ZStack {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .font(.system(size: 134, weight: .light))
-                    .foregroundStyle(.mint.opacity(0.13))
+                    .foregroundStyle(Color.lightpodAccent.opacity(0.13))
                     .accessibilityHidden(true)
                 VStack(spacing: 8) {
                     Label("Add podcasts", systemImage: "plus")
                         .font(.largeTitle.bold())
-                        .foregroundStyle(.mint.opacity(0.6))
+                        .foregroundStyle(Color.lightpodAccent.opacity(0.6))
                     Text("You’re not following any podcasts yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -251,23 +193,7 @@ private struct EpisodesList<Invitation: View>: View {
             if library.isLoaded && library.follows.isEmpty {
                 if !library.saved.isEmpty { invitation() }
             } else {
-                HStack {
-                    Text("Recent Episodes").font(.title2.bold())
-                    Spacer()
-                    Button {
-                        library.toggleRefresh()
-                    } label: {
-                        Image(systemName: library.refreshing ? "stop.fill" : "arrow.clockwise")
-                            .font(.headline)
-                            .frame(width: 44, height: 44)
-                            .background(.secondary.opacity(0.12), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(library.refreshing ? "Stop refreshing" : "Check for new episodes")
-                    .help(library.refreshing ? "Stop refreshing" : "Check for new episodes")
-                    .disabled(!library.refreshing && library.follows.isEmpty)
-                }
-                if library.refreshing { ProgressView("Checking for new episodes…") }
+                if library.refreshing { ProgressView("Checking for new episodes…").listRowSeparator(.hidden) }
                 if library.isLoaded {
                     ForEach(rows) { episode in
                         EpisodeRow(removeRecent: { playback.removeFromRecent(episode) }, playback: playback, episode: episode, library: library) { selected in
@@ -275,32 +201,36 @@ private struct EpisodesList<Invitation: View>: View {
                                 try await archive.recent(now: date, limit: 1, after: current).first
                             }
                         }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { playback.removeFromRecent(episode) } label: {
-                                Label("Remove from recent episodes", systemImage: "trash")
-                            }
-                        }
                     }
                     if more {
                         Button("Show More Episodes") { pages += 1 }
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color.lightpodAccent)
                             .disabled(pages > (rows.count + 49) / 50)
+                            .listRowSeparator(.hidden)
                     } else if rows.isEmpty {
                         Text("Episodes from podcasts you follow appear here.").foregroundStyle(.secondary)
+                            .listRowSeparator(.hidden)
                     }
                 } else { ProgressView("Loading library…") }
             }
             let downloads = library.saved
             if !downloads.isEmpty {
-                Text("Downloads").font(.title2.bold())
+                HStack {
+                    Text("Downloads")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text(downloads.count, format: .number)
+                        .font(.caption)
+                        .foregroundStyle(Color.metaGray)
+                }
+                .padding(.top, 14)
+                .listRowSeparator(.hidden)
                 ForEach(downloads) { episode in
                     EpisodeRow(playback: playback, episode: episode, library: library) { selected in
                         playback.select(selected) { [library] current in
                             Playback.successor(of: current, in: library.saved)
-                        }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) { Task { await library.remove(episode) } } label: {
-                            Label("Remove download", systemImage: "trash")
                         }
                     }
                 }
@@ -350,112 +280,122 @@ private struct ListenButton: ButtonStyle {
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(primary ? Color.black : Color.primary)
-            .background(primary ? Color.mint : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
+            .background(primary ? Color.lightpodAccent : Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
             .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 
+// Ralf's design "Lightpod – compact redesign", A (list), the same on iOS and Android: a row is text only,
+// the title with the show and date below (or the remaining time of what's playing), and small marks for
+// "downloaded" and "in playlist". Tapping plays, or pauses what's playing. Swiping left shows Playlist and
+// Download (or Remove for a download); in Recent Episodes also Dismiss, which takes it out of that list.
 private struct EpisodeRow: View {
     var podcastDetail = false
-    var inPlaylist = false
     var removeRecent: (() -> Void)?
     let playback: Playback
-    private var isActive: Bool { playback.active && playback.episode?.id == episode.id }
     let episode: Episode
     let library: Library
     let select: (Episode) -> Void
 
-    @ScaledMetric(relativeTo: .body) private var minimumTitleWidth = 186.0
+    private var isCurrent: Bool { playback.episode?.id == episode.id }
+    private var isActive: Bool { playback.active && isCurrent }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 20) {
-                titleButton.frame(minWidth: minimumTitleWidth)
-                actions.fixedSize(horizontal: true, vertical: false)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                titleButton
-                actions
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-        .buttonStyle(.borderless)
-        .padding(podcastDetail ? 12 : 0)
-        .background(.secondary.opacity(podcastDetail ? 0.065 : 0), in: RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var titleButton: some View {
+        let added = library.playlistIDs.contains(episode.id)
+        let saved = library.savedIDs.contains(episode.id)
+        let busy = library.busy.contains(episode.id)
         Button {
             if isActive { playback.pause() } else { select(episode) }
         } label: {
-            HStack(alignment: .top, spacing: 10) {
-                CoverThumbnail(file: episode.coverFile, url: episode.coverURL, size: 63)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: isActive ? "pause.fill" : "play.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(3)
-                            .background(.black.opacity(0.8), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(episode.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(isCurrent ? Color.lightpodAccent : Color.white)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: 5) {
+                    if isCurrent {
+                        Image(systemName: "chart.bar.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.lightpodAccent)
                             .accessibilityHidden(true)
                     }
-                VStack(alignment: .leading, spacing: 5) {
-                    if podcastDetail, let date = episode.published {
-                        Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en"))))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    Text(details)
+                        .font(.caption)
+                        .foregroundStyle(Color.metaGray)
+                        .lineLimit(1)
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                    } else if saved {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.lightpodAccent)
+                            .accessibilityLabel("Downloaded")
                     }
-                    Text(episode.title).font(.headline).foregroundStyle(isActive ? Color.teal : Color.primary)
-                        .lineLimit(2)
-                        .truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !podcastDetail { Text(episode.show).font(.caption).foregroundStyle(.secondary) }
+                    if added {
+                        Image(systemName: "text.badge.checkmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.metaGray)
+                            .accessibilityLabel("In playlist")
+                    }
                 }
             }
-            .multilineTextAlignment(.leading)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
-    }
-
-    private var actions: some View {
-        let saved = library.savedIDs.contains(episode.id)
-        return HStack(spacing: 2) {
-            let added = library.playlistIDs.contains(episode.id)
-            let playlistLabel = added ? "Remove from playlist" : "Add to playlist"
-            Button { Task { await library.togglePlaylist(episode) } } label: {
-                Image(systemName: added ? (inPlaylist ? "minus.circle.fill" : "checkmark.circle.fill") : "plus.circle")
-                    .foregroundStyle(added ? Color.teal : Color.secondary)
-                    .frame(width: 44, height: 44)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let removeRecent {
+                Button(role: .destructive, action: removeRecent) {
+                    Label("Dismiss", systemImage: "xmark")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(playlistLabel)
-            .help(playlistLabel)
             if saved {
-                Image(systemName: "arrow.down.circle.fill")
-                    .foregroundStyle(.mint)
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel("Downloaded")
-                    .help("Downloaded")
+                Button { Task { await library.remove(episode) } } label: {
+                    Label("Remove", systemImage: "trash")
+                }
+                .tint(Color.barBorder)
             } else {
                 Button { Task { await library.download(episode) } } label: {
-                    if library.busy.contains(episode.id) { ProgressView().frame(width: 44, height: 44) }
-                    else { Image(systemName: "arrow.down.circle").frame(width: 44, height: 44) }
+                    Label("Download", systemImage: "arrow.down.to.line")
                 }
-                .accessibilityLabel("Download episode")
-                .disabled(library.busy.contains(episode.id))
+                .tint(Color.lightpodAccent)
+                .disabled(busy)
             }
-            Button {
-                if let removeRecent { removeRecent() }
-                else { Task { await library.remove(episode) } }
-            } label: {
-                Image(systemName: "trash").frame(width: 44, height: 44)
+            Button { Task { await library.togglePlaylist(episode) } } label: {
+                Label("Playlist", systemImage: added ? "text.badge.minus" : "text.badge.plus")
             }
-            .disabled(removeRecent == nil && !saved)
-            .accessibilityLabel(removeRecent == nil ? "Remove download" : "Remove from recent episodes")
+            .tint(Color.barBorder)
         }
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .listRowSeparatorTint(Color.rowDivider)
+        .listRowBackground(Color.black)
     }
+
+    private var details: String {
+        var parts: [String] = []
+        if !podcastDetail { parts.append(episode.show) }
+        if isCurrent, let minutes = playback.remainingMinutes {
+            parts.append(String(localized: "\(minutes) min remaining"))
+        } else if let date = episode.published {
+            parts.append(podcastDetail
+                ? date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en")))
+                : shortEpisodeDate(date))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A short date for the lists: "11 Dec", with the year when it isn't this year.
+private func shortEpisodeDate(_ date: Date) -> String {
+    let english = Locale(identifier: "en_GB")
+    if Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) {
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(english))
+    }
+    return date.formatted(.dateTime.day().month(.abbreviated).year().locale(english))
 }
 
 private struct CatalogView: View {
@@ -524,7 +464,7 @@ private struct CatalogView: View {
             }
             Button("Search", action: search)
                 .buttonStyle(.borderedProminent)
-                .tint(.mint)
+                .tint(Color.lightpodAccent)
                 .foregroundStyle(.black)
                 .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -536,7 +476,7 @@ private struct CatalogView: View {
         VStack(spacing: 0) {
             NavigationStack {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 4) {
                     if feedTitle == nil {
                         if loading { ProgressView("Loading…") }
                         if let message { Text(message).foregroundStyle(.secondary) }
@@ -580,7 +520,9 @@ private struct CatalogView: View {
                         }
                     }
                     .frame(maxWidth: 520, alignment: .leading)
-                    .padding(24)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
                     .frame(maxWidth: .infinity)
                 }
                 .overlay {
@@ -589,7 +531,7 @@ private struct CatalogView: View {
                         VStack(spacing: 12) {
                             Image(systemName: "antenna.radiowaves.left.and.right")
                                 .font(.largeTitle)
-                                .foregroundStyle(.mint)
+                                .foregroundStyle(Color.lightpodAccent)
                                 .accessibilityHidden(true)
                             Text("No podcasts followed yet").font(.title2.bold())
                             Text("Search for a podcast and choose Follow to see its latest episodes.")
@@ -612,17 +554,18 @@ private struct CatalogView: View {
                         }
                     }
                 )) {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 16) {
-                            if let feedTitle {
-                                let title = episodes.first?.show ?? feedTitle
-                                Text(title.isEmpty ? feedTitle : title)
-                                    .font(.headline)
-                                    .accessibilityAddTraits(.isHeader)
-                            }
-                    if let error = library.message { Text(error).foregroundStyle(.secondary) }
-                    if loading { ProgressView("Loading…").padding() }
-                    if let message { Text(message).foregroundStyle(.secondary).padding() }
+                    // A List, so the episode rows can be swiped (Ralf's design).
+                    List {
+                        if let feedTitle {
+                            let title = episodes.first?.show ?? feedTitle
+                            Text(title.isEmpty ? feedTitle : title)
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                                .listRowSeparator(.hidden)
+                        }
+                        if let error = library.message { Text(error).foregroundStyle(.secondary).listRowSeparator(.hidden) }
+                        if loading { ProgressView("Loading…").padding().listRowSeparator(.hidden) }
+                        if let message { Text(message).foregroundStyle(.secondary).padding().listRowSeparator(.hidden) }
                         if let feedTitle {
                             let showName = episodes.first?.show ?? feedTitle
                             let downloads = library.downloads(for: feedURL, name: showName, episodes: episodes)
@@ -632,8 +575,12 @@ private struct CatalogView: View {
                                     Text("Downloaded (\(downloads.count))").tag(true)
                                 }
                                 .pickerStyle(.segmented)
+                                .listRowSeparator(.hidden)
                             }
-                            if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
+                            if !episodes.isEmpty {
+                                Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                                    .listRowSeparator(.hidden)
+                            }
                             let filtered = downloadsOnly && !downloads.isEmpty
                             let displayed = filtered ? downloads : episodes
                             ForEach(displayed) { episode in
@@ -649,14 +596,16 @@ private struct CatalogView: View {
                             }
                             if moreEpisodes, !downloadsOnly, let feedURL {
                                 Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(Color.lightpodAccent)
                                     .disabled(loading)
+                                    .listRowSeparator(.hidden)
                             }
                         }
-                        }
-                        .frame(maxWidth: 520, alignment: .leading)
-                        .padding(24)
-                        .frame(maxWidth: .infinity)
                     }
+                    .listStyle(.plain)
+                    .frame(maxWidth: 568)
+                    .frame(maxWidth: .infinity)
                     .toolbar {
                         if let feedURL, let feedTitle {
                             let following = library.follows.contains { $0.url == feedURL }
@@ -670,7 +619,7 @@ private struct CatalogView: View {
                                             .labelStyle(.titleAndIcon)
                                     }
                                     .buttonStyle(.borderedProminent)
-                                    .tint(.mint)
+                                    .tint(Color.lightpodAccent)
                                 }
                             }
                         }
@@ -787,6 +736,410 @@ private struct CatalogView: View {
     }
 }
 
+// Ralf's design "Lightpod – compact redesign", A, the same on iOS and Android. Instead of the mini player
+// with the sleep timer, 15 seconds and the slider:
+// - the player bar at the bottom is flat: a thin progress line, the title with the show and the time left,
+//   and one play/pause button (or Retry after an error). Tapping the title opens the player sheet;
+// - the player sheet: show and date, title, the slider and one row of buttons (sleep timer, 15 s back,
+//   play/pause, 15 s forward, more). Under "more" are the show notes, in a sheet of their own, the
+//   playlist and the download.
+
+extension ShapeStyle where Self == Color {
+    /// The accent of the whole app in Ralf's design: a lighter blue-green (#63E6E2) than Apple's .mint.
+    static var lightpodAccent: Color { Color(red: 99 / 255, green: 230 / 255, blue: 226 / 255) }
+    /// Secondary details: show and date, unselected tabs, icons.
+    static var metaGray: Color { Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255) }
+    /// The borders of the player bar and the tabs, and the buttons behind a row.
+    static var barBorder: Color { Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255) }
+    /// The line between episode rows.
+    static var rowDivider: Color { Color(red: 35 / 255, green: 35 / 255, blue: 37 / 255) }
+    /// The unplayed part of the progress line.
+    static var lineTrack: Color { Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255) }
+    /// The text of the show notes.
+    static var notesGray: Color { Color(red: 199 / 255, green: 199 / 255, blue: 204 / 255) }
+}
+
+private struct PlayerBar: View {
+    let playback: Playback
+    let episode: Episode
+    @ScaledMetric(relativeTo: .subheadline) private var titleSize = 14.0
+    let open: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Color.barBorder).frame(height: 0.5)
+            ProgressLine(playback: playback)
+            HStack(spacing: 8) {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(episode.title)
+                            .font(.system(size: titleSize, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(playback.playbackFailed ? Color.white : Color.metaGray)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the player.")
+                if playback.playbackFailed {
+                    Button("Retry") { playback.play() }
+                        .buttonStyle(.plain)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.lightpodAccent)
+                        .frame(minWidth: 44, minHeight: 44)
+                } else {
+                    Button { playback.toggle() } label: {
+                        Image(systemName: playback.active ? "pause.fill" : "play.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .padding(.vertical, 4)
+        }
+        .background(.black)
+    }
+
+    /// "Couldn’t play episode", "Starting…", or the show with the minutes left.
+    private var status: String {
+        if playback.playbackFailed { return String(localized: "Couldn’t play episode") }
+        if playback.showsStarting { return String(localized: "Starting…") }
+        if let minutes = playback.remainingMinutes {
+            return episode.show + " · " + String(localized: "\(minutes) min remaining")
+        }
+        return episode.show
+    }
+}
+
+/// The 2-point progress line at the top of the player bar: only to look at, scrubbing is in the player sheet.
+private struct ProgressLine: View {
+    let playback: Playback
+
+    private var fraction: Double {
+        guard let duration = playback.durationSeconds, duration > 0 else { return 0 }
+        return min(max(playback.elapsedSeconds / duration, 0), 1)
+    }
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.lineTrack)
+            .overlay(alignment: .leading) {
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(Color.lightpodAccent)
+                        .frame(width: geometry.size.width * fraction)
+                }
+            }
+            .frame(height: 2)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The player sheet. Closing: the arrow, swiping down, or tapping beside it.
+private struct PlayerSheet: View {
+    let playback: Playback
+    let library: Library
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var notesOpen = false
+
+    var body: some View {
+        Group {
+            if let episode = playback.episode {
+                ViewThatFits(in: .vertical) {
+                    content(episode)
+                    ScrollView { content(episode) }
+                }
+            }
+        }
+        .sheet(isPresented: $notesOpen) {
+            ShowNotes(html: playback.episode?.notes ?? "")
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.black)
+    }
+
+    private func content(_ episode: Episode) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(details(episode))
+                        .font(.caption)
+                        .foregroundStyle(Color.metaGray)
+                    Text(episode.title)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.metaGray)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close player")
+            }
+            .padding(.top, 24)
+            PlaybackBar(playback: playback)
+                .id(episode.id)
+                .padding(.top, 14)
+            if playback.playbackFailed {
+                Text("Couldn’t play episode").font(.caption)
+            } else if playback.showsStarting {
+                Text("Starting…").font(.caption)
+            }
+            controls(episode)
+                .padding(.top, 10)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+
+    }
+
+    private func details(_ episode: Episode) -> String {
+        var parts = [episode.show]
+        if let date = episode.published { parts.append(shortEpisodeDate(date)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func controls(_ episode: Episode) -> some View {
+        HStack(spacing: 0) {
+            SleepTimerMenu(playback: playback)
+            Spacer(minLength: 0)
+            if playback.playbackFailed {
+                Button("Retry") { playback.play() }
+                    .buttonStyle(.plain)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.lightpodAccent)
+                    .frame(minWidth: 44, minHeight: 44)
+            } else {
+                Button { playback.rewind() } label: {
+                    Image(systemName: "gobackward.15")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back 15 seconds")
+                Spacer(minLength: 0)
+                // Play/pause: a circle with an accent border.
+                Button { playback.toggle() } label: {
+                    Image(systemName: playback.active ? "pause.fill" : "play.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(Color.lightpodAccent)
+                        .frame(width: 60, height: 60)
+                        .overlay { Circle().stroke(Color.lightpodAccent, lineWidth: 1.5) }
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(playback.active ? "Pause" : "Resume playback")
+                Spacer(minLength: 0)
+                Button { playback.forward() } label: {
+                    Image(systemName: "goforward.15")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.white)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Forward 15 seconds")
+                .help("Forward 15 seconds")
+            }
+            Spacer(minLength: 0)
+            actions(episode)
+        }
+    }
+
+    /// "…": the show notes, in or out of the playlist, and downloading or removing the download.
+    private func actions(_ episode: Episode) -> some View {
+        let added = library.playlistIDs.contains(episode.id)
+        let saved = library.savedIDs.contains(episode.id)
+        let busy = library.busy.contains(episode.id)
+        return Menu {
+            Button { notesOpen = true } label: {
+                Label("Show notes", systemImage: "text.alignleft")
+            }
+            .disabled(episode.notes == nil)
+            Button { Task { await library.togglePlaylist(episode) } } label: {
+                if added {
+                    Label("Remove from playlist", systemImage: "text.badge.minus")
+                } else {
+                    Label("Add to playlist", systemImage: "text.badge.plus")
+                }
+            }
+            Button { Task { await library.download(episode) } } label: {
+                Label("Download episode", systemImage: "arrow.down.to.line")
+            }
+            .disabled(saved || busy)
+            Button { Task { await library.remove(episode) } } label: {
+                Label("Remove download", systemImage: "trash")
+            }
+            .disabled(!saved || busy)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 20))
+                .foregroundStyle(Color.metaGray)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Episode actions")
+    }
+}
+
+/// The moon with the sleep timer: 15, 30, 45 or 60 minutes, or the end of the episode.
+private struct SleepTimerMenu: View {
+    let playback: Playback
+
+    var body: some View {
+        Menu {
+            if case let .deadline(date) = playback.sleepTimer {
+                Text("Stops at \(date.formatted(date: .omitted, time: .shortened))")
+            } else if playback.sleepTimer == .episodeEnd {
+                Text("Stops at the end of this episode")
+            }
+            ForEach([15, 30, 45, 60], id: \.self) { minutes in
+                Button("\(minutes) min") { playback.setSleepTimer(minutes: minutes) }
+            }
+            Button("End of episode") { playback.stopAtEpisodeEnd() }
+            if playback.sleepTimer != nil {
+                Button("Cancel timer") { playback.cancelSleepTimer() }
+            }
+        } label: {
+            Image(systemName: playback.sleepTimer == nil ? "moon" : "moon.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(playback.sleepTimer == nil ? Color.metaGray : Color.lightpodAccent)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Sleep timer")
+        .accessibilityValue(playback.sleepTimer == nil ? "Off" : "On")
+    }
+}
+
+/// The show notes in a sheet of their own, so the player sheet stays small.
+private struct ShowNotes: View {
+    let html: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Show notes")
+                    .font(.body.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.metaGray)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close show notes")
+            }
+            ScrollView {
+                Text(Self.text(html))
+                    .font(.subheadline)
+                    .lineSpacing(5)
+                    .foregroundStyle(Color.notesGray)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .tint(Color.lightpodAccent)
+        .presentationDetents([.fraction(0.9)])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.black)
+    }
+
+    /// The HTML from the feed as text: links stay tappable, other tags go, common entities are decoded.
+    /// Deliberately not NSAttributedString's HTML import, which can load images from the internet.
+    static func text(_ html: String) -> AttributedString {
+        var text = html
+        // In HTML a line break in the source is just a space; plain text keeps its lines.
+        if text.range(of: "<[a-zA-Z/][^>]*>", options: .regularExpression) != nil {
+            text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        }
+        let replacements: [(String, String)] = [
+            ("<a\\s[^>]*?href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</a>", "[$2]($1)"),
+            ("<br\\s*/?>", "\n"),
+            ("</li>", "\n"),
+            ("</(p|div|h[1-6]|ul|ol|blockquote)>", "\n\n"),
+            ("<li[^>]*>", "• "),
+            ("<[^>]+>", ""),
+            ("[ \\t]*\\n[ \\t]*", "\n"),
+            ("\\n{3,}", "\n\n"),
+        ]
+        for (pattern, template) in replacements {
+            text = text.replacingOccurrences(of: pattern, with: template, options: [.regularExpression, .caseInsensitive])
+        }
+        text = decodeEntities(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+
+    private static func decodeEntities(_ text: String) -> String {
+        var result = ""
+        var rest = text[...]
+        while let ampersand = rest.firstIndex(of: "&") {
+            result += rest[..<ampersand]
+            let tail = rest[ampersand...]
+            if let semicolon = tail.prefix(10).firstIndex(of: ";"),
+               let decoded = entity(String(tail[tail.index(after: ampersand)..<semicolon])) {
+                result += decoded
+                rest = tail[tail.index(after: semicolon)...]
+            } else {
+                result += "&"
+                rest = tail.dropFirst()
+            }
+        }
+        return result + rest
+    }
+
+    private static func entity(_ name: String) -> String? {
+        switch name {
+        case "amp": return "&"
+        case "lt": return "<"
+        case "gt": return ">"
+        case "quot": return "\""
+        case "apos": return "'"
+        case "nbsp": return " "
+        default:
+            let number: UInt32?
+            if name.hasPrefix("#x") || name.hasPrefix("#X") {
+                number = UInt32(name.dropFirst(2), radix: 16)
+            } else if name.hasPrefix("#") {
+                number = UInt32(name.dropFirst(), radix: 10)
+            } else {
+                number = nil
+            }
+            guard let number, let scalar = Unicode.Scalar(number) else { return nil }
+            return String(Character(scalar))
+        }
+    }
+}
+
 private struct PlaybackBar: View {
     let playback: Playback
     @State private var draft: Double?
@@ -822,10 +1175,10 @@ private struct PlaybackBar: View {
                 HStack {
                     Text(timestamp(position))
                     Spacer()
-                    Text(timestamp(duration))
+                    Text("−" + timestamp(max(duration - position, 0)))
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.metaGray)
                 .accessibilityHidden(true)
             }
             .padding(.bottom, 4)

@@ -13,6 +13,8 @@ nonisolated struct Episode: Codable, Identifiable, Equatable {
     var coverURL: URL? = nil
     var firstSeen: Date? = nil
     var published: Date? = nil
+    /// The show notes from the feed (HTML), cut to `Catalog.maximumNotes` characters (Ralf's design).
+    var notes: String? = nil
     var id: URL { url }
 }
 
@@ -36,6 +38,9 @@ nonisolated struct FeedContent {
 }
 
 nonisolated enum Catalog {
+    /// Longer show notes are cut, so the archive doesn't grow needlessly.
+    static let maximumNotes = 10_000
+
     static func data(_ url: URL) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: url)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -126,13 +131,17 @@ private nonisolated final class FeedReader: NSObject, XMLParserDelegate {
     }
     private var audio: URL?
     private var seen = Set<URL>()
+    private var notes = ["description": "", "content:encoded": "", "itunes:summary": ""]
 
     init(base: URL) { self.base = base }
 
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
         path.append(name)
         if path.suffix(2).elementsEqual(["channel", "itunes:image"]), let href = attributes["href"] { coverURL = imageURL(href) }
-        if name == "item" { title = ""; guid = ""; dateText = ""; audio = nil }
+        if name == "item" {
+            title = ""; guid = ""; dateText = ""; audio = nil
+            notes = notes.mapValues { _ in "" }
+        }
         if name == "enclosure", path.dropLast().last == "item", let link = attributes["url"],
            let url = URL(string: link, relativeTo: base)?.absoluteURL, ["http","https"].contains(url.scheme) {
             audio = url
@@ -143,6 +152,10 @@ private nonisolated final class FeedReader: NSObject, XMLParserDelegate {
         if path.suffix(3).elementsEqual(["channel", "image", "url"]) { imageText += string }
         if path.suffix(2).elementsEqual(["item", "guid"]) { guid += string }
         if path.suffix(2).elementsEqual(["item", "pubDate"]) { dateText += string }
+        // Show notes: description, else content:encoded, else itunes:summary.
+        if path.dropLast().last == "item", let name = path.last, let current = notes[name], current.count < Catalog.maximumNotes {
+            notes[name] = current + string.prefix(Catalog.maximumNotes - current.count)
+        }
         guard path.last == "title" else { return }
         switch path.dropLast().last {
         case "channel": show += string
@@ -159,7 +172,10 @@ private nonisolated final class FeedReader: NSObject, XMLParserDelegate {
         if path.suffix(3).elementsEqual(["channel", "image", "url"]), coverURL == nil { coverURL = imageURL(imageText) }
         if name == "item", let audio, seen.insert(audio).inserted {
             let identifier = guid.trimmingCharacters(in: .whitespacesAndNewlines)
-            episodes.append(Episode(title: title.trimmingCharacters(in: .whitespacesAndNewlines), show: show.trimmingCharacters(in: .whitespacesAndNewlines), url: audio, guid: identifier.isEmpty ? nil : identifier, feedURL: base, published: formatter.date(from: dateText.trimmingCharacters(in: .whitespacesAndNewlines))))
+            let note = ["description", "content:encoded", "itunes:summary"]
+                .compactMap { notes[$0]?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            episodes.append(Episode(title: title.trimmingCharacters(in: .whitespacesAndNewlines), show: show.trimmingCharacters(in: .whitespacesAndNewlines), url: audio, guid: identifier.isEmpty ? nil : identifier, feedURL: base, published: formatter.date(from: dateText.trimmingCharacters(in: .whitespacesAndNewlines)), notes: note))
         }
         path.removeLast()
         if episodes.count == 150 { parser.abortParsing() }
