@@ -41,10 +41,11 @@ import os
     private(set) var playbackFailed = false
     private let startupLog = OSSignposter(subsystem: "nl.sandergrootendorst.lightpod", category: "Playback")
     @ObservationIgnored private var startInterval: OSSignpostIntervalState?
+    @ObservationIgnored private var rowTapInterval: OSSignpostIntervalState?
     private(set) var showsStarting = false
     private var startupTask: Task<Void, Never>?
     var message: String?
-    enum Source: Codable, Equatable {
+    nonisolated enum Source: Codable, Equatable {
         case recent, playlist, downloads
         case feed(URL), downloadedShow(URL?, String), preview(UUID)
 
@@ -54,13 +55,14 @@ import os
         }
     }
 
-    private struct Session: Codable {
+    nonisolated private struct Session: Codable {
         let episode: Episode
         let source: Source
     }
     private var source: Source?
     private weak var library: Library?
     private var preview: [Episode] = []
+    private let sessionStore = DispatchQueue(label: "Lightpod.playback-storage", qos: .utility)
     private var stallTask: Task<Void, Never>?
     private var advanceTask: Task<Void, Never>?
     private let player = AVPlayer()
@@ -137,9 +139,10 @@ import os
         command(center.skipForwardCommand) { $0.forward() }
         command(center.skipBackwardCommand) { $0.rewind() }
         observe(AVPlayerItem.didPlayToEndTimeNotification) { model, note in
-            guard note.object as? AVPlayerItem === model.player.currentItem else { return }
+            guard let item = note.object as? AVPlayerItem, item === model.player.currentItem else { return }
             if let finished = model.episode { model.removeFromRecent(finished) }
-            model.pause()
+            let continuing = model.sleepTimer != .episodeEnd && model.source != nil
+            model.stopPlayback(keepSession: continuing)
             model.seek(0)
             model.unload()
             if model.sleepTimer == .episodeEnd {
@@ -150,10 +153,14 @@ import os
             model.advanceTask = Task { [weak model] in
                 do {
                     let next = try await model?.successor(after: current, from: source)
-                    guard !Task.isCancelled, let next, next.id != current.id else { return }
+                    guard !Task.isCancelled else { return }
+                    guard let next, next.id != current.id else {
+                        model?.pause()
+                        return
+                    }
                     model?.select(next, from: source)
                 } catch {
-                    if !Task.isCancelled { model?.message = "Couldn’t load the next episode." }
+                    if !Task.isCancelled { model?.pause(); model?.message = "Couldn’t load the next episode." }
                 }
             }
         }
@@ -170,7 +177,7 @@ import os
             }
         }
         observe(AVPlayerItem.failedToPlayToEndTimeNotification) { model, note in
-            guard note.object as? AVPlayerItem === model.player.currentItem else { return }
+            guard let item = note.object as? AVPlayerItem, item === model.player.currentItem else { return }
             model.fail()
         }
         #if os(iOS) || os(visionOS)
@@ -186,7 +193,10 @@ import os
             }
         }
         observe(AVAudioSession.routeChangeNotification) { model, note in
-            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { model.pause() }
+            if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                model.resumeAfterInterruption = false
+                model.pause()
+            }
         }
         #endif
     }
@@ -209,17 +219,18 @@ import os
     }
 
     func selectPreview(_ episode: Episode, episodes: [Episode]) {
+        let interval = beginStartup(for: episode)
         let token = UUID()
         preview = episodes
-        let file = previewFile(token)
-        do {
-            try JSONEncoder().encode(episodes).write(to: file, options: .atomic)
-        } catch { message = "Couldn’t save the show queue." }
-        select(episode, from: .preview(token))
+        select(episode, from: .preview(token), interval: interval, snapshot: episodes)
     }
 
-    private func previewFile(_ token: UUID) -> URL {
+    nonisolated private static func previewFile(_ token: UUID) -> URL {
         URL.applicationSupportDirectory.appending(path: "show-queue-" + token.uuidString)
+    }
+
+    @concurrent private static func readPreview(_ token: UUID) async throws -> [Episode] {
+        try JSONDecoder().decode([Episode].self, from: Data(contentsOf: previewFile(token)))
     }
 
     private func successor(after current: Episode, from source: Source) async throws -> Episode? {
@@ -233,7 +244,10 @@ import os
         case let .feed(url): return try await history.episodes(for: url, after: current, limit: 1).first
         case let .preview(token):
             if preview.isEmpty {
-                preview = try JSONDecoder().decode([Episode].self, from: Data(contentsOf: previewFile(token)))
+                let loaded = try await Self.readPreview(token)
+                try Task.checkCancellation()
+                guard self.source == source else { return nil }
+                preview = loaded
             }
             return Self.successor(of: current, in: preview)
         }
@@ -245,27 +259,43 @@ import os
     }
 
     func select(_ next: Episode, from newSource: Source) {
-        let oldSource = source
-        if newSource != source || episode?.id != next.id {
-            if let data = try? JSONEncoder().encode(Session(episode: next, source: newSource)) {
-                UserDefaults.standard.set(data, forKey: "playbackSession")
-                UserDefaults.standard.removeObject(forKey: "episode")
-            }
-        }
+        select(next, from: newSource, interval: beginStartup(for: next), snapshot: nil)
+    }
+
+    private func select(_ next: Episode, from newSource: Source, interval: OSSignpostIntervalState?, snapshot: [Episode]?) {
+        let changed = newSource != source || episode?.id != next.id
         source = newSource
-        if case let .preview(token) = oldSource, oldSource != newSource {
-            try? FileManager.default.removeItem(at: previewFile(token))
-            if !newSource.isPreview { preview.removeAll() }
-        }
+        if !newSource.isPreview { preview.removeAll() }
         if next.id != episode?.id {
             if sleepTimer == .episodeEnd { cancelSleepTimer() }
-            pause()
+            stopPlayback(keepSession: true)
             unload()
             episode = next
             restoreOffset()
-            save()
         }
-        play()
+        start(interval: interval)
+        guard changed else { return }
+        let session = Session(episode: next, source: newSource)
+        // Publish the session only after its snapshot exists. FIFO ordering keeps rapid taps in order.
+        sessionStore.async { [weak self] in
+            do {
+                let defaults = UserDefaults.standard
+                let previous = defaults.data(forKey: "playbackSession").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
+                if let snapshot, case let .preview(token) = session.source {
+                    try JSONEncoder().encode(snapshot).write(to: Self.previewFile(token), options: .atomic)
+                }
+                defaults.set(try JSONEncoder().encode(session), forKey: "playbackSession")
+                defaults.removeObject(forKey: "episode")
+                if case let .preview(token) = previous?.source, previous?.source != session.source {
+                    try? FileManager.default.removeItem(at: Self.previewFile(token))
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    guard self?.source == session.source, self?.episode?.id == next.id else { return }
+                    self?.message = "Couldn’t save your listening queue."
+                }
+            }
+        }
     }
 
     func removeFromRecent(_ episode: Episode) {
@@ -329,15 +359,39 @@ import os
 
     func toggle() { if active { pause() } else { play() } }
 
+    func handleRowTap(_ episode: Episode, select: (Episode) -> Void) {
+        rowTapInterval = beginStartup(for: episode)
+        select(episode)
+        if let unused = rowTapInterval {
+            startupLog.endInterval("Play to player start", unused, "Unused selection")
+            rowTapInterval = nil
+        }
+    }
+
+    private func beginStartup(for episode: Episode) -> OSSignpostIntervalState? {
+        if let interval = rowTapInterval {
+            rowTapInterval = nil
+            return interval
+        }
+        guard startupLog.isEnabled else { return nil }
+        let media = library?.savedIDs.contains(episode.id) == true ? "download" : "stream"
+        return startupLog.beginInterval("Play to player start", id: startupLog.makeSignpostID(), "Source: \(media, privacy: .public)")
+    }
+
     func play() {
+        guard let episode, !active else { return }
+        start(interval: beginStartup(for: episode))
+    }
+
+    private func start(interval: OSSignpostIntervalState?) {
         advanceTask?.cancel()
         advanceTask = nil
-        guard let episode, !active else { return }
-        playbackFailed = false
-        if startupLog.isEnabled {
-            let media = FileManager.default.fileExists(atPath: Downloads.location(episode.url).path) ? "download" : "stream"
-            startInterval = startupLog.beginInterval("Play to player start", id: startupLog.makeSignpostID(), "Source: \(media, privacy: .public)")
+        guard let episode, !active else {
+            if let interval { startupLog.endInterval("Play to player start", interval, "Already active") }
+            return
         }
+        playbackFailed = false
+        startInterval = interval
         active = true
         configureTimeObserver()
         startupTask = Task { [weak self] in
@@ -347,6 +401,11 @@ import os
         }
         message = nil
         #if os(iOS) || os(visionOS)
+        if sessionReady {
+            startPlayer(for: episode)
+            return
+        }
+        if activationRequest != nil { return }
         let request = UUID()
         activationRequest = request
         // Serialize session changes so an earlier pause finishes before the next play.
@@ -358,7 +417,7 @@ import os
                 Task { @MainActor [weak self] in
                     guard let self, self.activationRequest == request else { return }
                     self.sessionReady = true
-                    self.startPlayer(for: episode)
+                    if self.active, let selected = self.episode { self.startPlayer(for: selected) }
                 }
             } catch {
                 Task { @MainActor [weak self] in
@@ -417,7 +476,9 @@ import os
         showsStarting = false
     }
 
-    func pause() {
+    func pause() { stopPlayback(keepSession: false) }
+
+    private func stopPlayback(keepSession: Bool) {
         stallTask?.cancel()
         stallTask = nil
         advanceTask?.cancel()
@@ -426,7 +487,7 @@ import os
         let cancellingStart = startupTask != nil
         finishStartup()
         active = false
-        sessionReady = false
+        if !keepSession { sessionReady = false }
         player.pause()
         configureTimeObserver()
         updateRemaining()
@@ -434,7 +495,7 @@ import os
         if cancellingStart { unload() }
         updateNowPlaying()
         #if os(iOS) || os(visionOS)
-        if activationRequest != nil {
+        if !keepSession && activationRequest != nil {
             activationRequest = nil
             sessionQueue.async { @Sendable in
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -538,7 +599,7 @@ import os
         seekRequest = request
         let target = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.seekRequest == request, self.player.currentItem === item else { return }
                 self.seekRequest = nil
                 self.updateRemaining()

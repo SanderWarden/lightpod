@@ -317,7 +317,7 @@ private struct EpisodeRow: View {
         let saved = library.savedIDs.contains(episode.id)
         let busy = library.busy.contains(episode.id)
         Button {
-            if isActive { playback.pause() } else { select(episode) }
+            if isActive { playback.pause() } else { playback.handleRowTap(episode, select: select) }
         } label: {
             HStack(spacing: 10) {
                 CoverThumbnail(file: episode.coverFile, url: episode.coverURL, size: 56)
@@ -1215,27 +1215,73 @@ private struct PlaybackBar: View {
 private actor CoverImageCache {
     static let shared = CoverImageCache()
     private let images = NSCache<NSString, CGImage>()
-    private var pending: [String: Task<CGImage?, Never>] = [:]
+    private struct Request {
+        let url: URL?
+        var waiters: [UUID: CheckedContinuation<CGImage?, Never>]
+    }
+    private var requests: [String: Request] = [:]
+    private var queued: [String] = []
+    private var running: Set<String> = []
+    private let failures = NSCache<NSString, NSDate>()
 
-    init() { images.countLimit = 96 }
+    init() {
+        images.countLimit = 96
+        failures.countLimit = 256
+    }
 
     func image(file: String?, url: URL?) async -> CGImage? {
-        guard let key = file ?? url.map(Catalog.coverName) else { return nil }
+        guard !Task.isCancelled, let key = file ?? url.map(Catalog.coverName) else { return nil }
         if let image = images.object(forKey: key as NSString) { return image }
-        if let task = pending[key] { return await task.value }
-        let task = Task { () -> CGImage? in
-            let local = URL.cachesDirectory.appending(path: key)
-            if !FileManager.default.fileExists(atPath: local.path) {
-                guard let url, await Catalog.thumbnail(url) != nil else { return nil }
+        if let retry = failures.object(forKey: key as NSString), retry.timeIntervalSinceNow > 0 { return nil }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter in
+                if requests[key] == nil {
+                    requests[key] = Request(url: url, waiters: [:])
+                    queued.append(key)
+                }
+                requests[key]?.waiters[id] = waiter
+                startQueued()
             }
-            guard let source = CGImageSourceCreateWithURL(local as CFURL, nil) else { return nil }
-            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        } onCancel: {
+            Task { await self.cancel(key, id: id) }
         }
-        pending[key] = task
-        let image = await task.value
-        pending[key] = nil
-        if let image { images.setObject(image, forKey: key as NSString) }
-        return image
+    }
+
+    private func cancel(_ key: String, id: UUID) {
+        requests[key]?.waiters.removeValue(forKey: id)?.resume(returning: nil)
+        if requests[key]?.waiters.isEmpty == true && !running.contains(key) {
+            requests.removeValue(forKey: key)
+            queued.removeAll { $0 == key }
+        }
+    }
+
+    private func startQueued() {
+        while running.count < 2 && !queued.isEmpty {
+            let key = queued.removeFirst()
+            guard let request = requests[key] else { continue }
+            running.insert(key)
+            Task {
+                let image = await Self.load(key, url: request.url)
+                if let image { images.setObject(image, forKey: key as NSString) }
+                else { failures.setObject(Date(timeIntervalSinceNow: 60) as NSDate, forKey: key as NSString) }
+                let finished = requests.removeValue(forKey: key)
+                running.remove(key)
+                if let finished {
+                    for waiter in finished.waiters.values { waiter.resume(returning: image) }
+                }
+                startQueued()
+            }
+        }
+    }
+
+    @concurrent private static func load(_ key: String, url: URL?) async -> CGImage? {
+        let local = URL.cachesDirectory.appending(path: key)
+        if !FileManager.default.fileExists(atPath: local.path) {
+            guard let url, await Catalog.thumbnail(url) != nil else { return nil }
+        }
+        guard let source = CGImageSourceCreateWithURL(local as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }
 
@@ -1243,6 +1289,7 @@ private struct CoverThumbnail: View {
     let file: String?
     let url: URL?
     var size: CGFloat = 36
+    @Environment(\.isEnabled) private var enabled
     @State private var image: CGImage?
 
     var body: some View {
@@ -1257,7 +1304,8 @@ private struct CoverThumbnail: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .accessibilityHidden(true)
-        .task(id: file ?? url?.absoluteString) {
+        .task(id: enabled ? (file ?? url?.absoluteString) : nil) {
+            guard enabled else { return }
             image = nil
             let loaded = await CoverImageCache.shared.image(file: file, url: url)
             if !Task.isCancelled { image = loaded }

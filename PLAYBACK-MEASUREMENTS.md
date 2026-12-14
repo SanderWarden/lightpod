@@ -6,7 +6,7 @@ Record the build, iPhone, iOS version, battery health, network, audio output, vo
 
 Use a clip with an audible onset at time zero. Measure downloads and streams separately. Film the tap and record the iPhone speaker with the same external camera or recorder. Count from first touch to first audible sample. Record at least ten starts per condition, separate cold launches from warm starts and report the median and range.
 
-For diagnosis, record the app with Instruments and inspect the Lightpod Playback signpost “Play to player start”. Its Source field distinguishes stream and download. Count intervals ending in “playing” separately from failed or cancelled starts. This interval ends at AVPlayer's playing transition. Speaker and Bluetooth output latency require the external recording.
+For diagnosis, record the app with Instruments and inspect the Lightpod Playback signpost “Play to player start”. For an episode-row tap the interval starts in the button action, before queue preparation or persistence. It also covers mini-player resume and automatic transitions; record these separately. Its Source field distinguishes a known download from a stream. Count intervals ending in “playing” separately from failed or cancelled starts. This interval ends at AVPlayer's playing transition. Speaker and Bluetooth output latency require the external recording.
 
 ## Locked-screen battery use
 
