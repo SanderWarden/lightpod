@@ -60,7 +60,7 @@ struct ContentView: View {
             isEnabled: searching
         )
         .onChange(of: destination) { _, _ in searching = false }
-        .task { await library.loadIfNeeded() }
+        .task { playback.attach(library); await library.loadIfNeeded() }
         .onChange(of: phase, initial: true) { _, value in
             playback.setVisible(value == .active)
             if value == .active { listDate = .now }
@@ -132,7 +132,7 @@ struct ContentView: View {
             }
             ForEach(library.playlist) { episode in
                 EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
-                    playback.playFromPlaylist(selected, library: library)
+                    playback.select(selected, from: .playlist)
                 }
             }
             .onMove { offsets, destination in
@@ -212,9 +212,7 @@ private struct EpisodesList<Invitation: View>: View {
                 if library.isLoaded {
                     ForEach(rows) { episode in
                         EpisodeRow(removeRecent: { playback.removeFromRecent(episode) }, playback: playback, episode: episode, library: library) { selected in
-                            playback.select(selected) { [archive = library.archive, date] current in
-                                try await archive.recent(now: date, limit: 1, after: current).first
-                            }
+                            playback.select(selected, from: .recent)
                         }
                     }
                     if more {
@@ -244,9 +242,7 @@ private struct EpisodesList<Invitation: View>: View {
                 .listRowSeparator(.hidden)
                 ForEach(downloads) { episode in
                     EpisodeRow(playback: playback, episode: episode, library: library) { selected in
-                        playback.select(selected) { [library] current in
-                            Playback.successor(of: current, in: library.saved)
-                        }
+                        playback.select(selected, from: .downloads)
                     }
                 }
             }
@@ -608,12 +604,12 @@ private struct CatalogView: View {
                             let displayed = filtered ? downloads : episodes
                             ForEach(displayed) { episode in
                                 EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
-                                    let archivedFeed = !filtered && library.follows.contains(where: { $0.url == feedURL }) ? feedURL : nil
-                                    playback.select(selected) { [archive = library.archive] current in
-                                        if let archivedFeed {
-                                            return try await archive.episodes(for: archivedFeed, after: current, limit: 1).first
-                                        }
-                                        return Playback.successor(of: current, in: displayed)
+                                    if filtered {
+                                        playback.select(selected, from: .downloadedShow(feedURL, showName))
+                                    } else if let feedURL, library.follows.contains(where: { $0.url == feedURL }) {
+                                        playback.select(selected, from: .feed(feedURL))
+                                    } else {
+                                        playback.selectPreview(selected, episodes: displayed)
                                     }
                                 }
                             }

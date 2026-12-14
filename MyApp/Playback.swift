@@ -44,8 +44,24 @@ import os
     private(set) var showsStarting = false
     private var startupTask: Task<Void, Never>?
     var message: String?
-    typealias NextEpisode = @MainActor (Episode) async throws -> Episode?
-    private var nextEpisode: NextEpisode?
+    enum Source: Codable, Equatable {
+        case recent, playlist, downloads
+        case feed(URL), downloadedShow(URL?, String), preview(UUID)
+
+        var isPreview: Bool {
+            if case .preview = self { return true }
+            return false
+        }
+    }
+
+    private struct Session: Codable {
+        let episode: Episode
+        let source: Source
+    }
+    private var source: Source?
+    private weak var library: Library?
+    private var preview: [Episode] = []
+    private var stallTask: Task<Void, Never>?
     private var advanceTask: Task<Void, Never>?
     private let player = AVPlayer()
     private(set) var historyVersion = 0
@@ -87,6 +103,11 @@ import os
     init() {
         let defaults = UserDefaults.standard
         episode = defaults.data(forKey: "episode").flatMap { try? JSONDecoder().decode(Episode.self, from: $0) }
+        if let data = defaults.data(forKey: "playbackSession"),
+           let session = try? JSONDecoder().decode(Session.self, from: data) {
+            episode = session.episode
+            source = session.source
+        }
         offset = 0
         let last = episode?.id
         historyTask = Task { [weak self, history] in
@@ -100,6 +121,8 @@ import os
         playingObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.timeControlStatus == .playing, let episode = self.episode else { return }
+                self.stallTask?.cancel()
+                self.stallTask = nil
                 self.endStartupInterval("playing")
                 self.finishStartup()
                 self.markListened(episode)
@@ -123,14 +146,26 @@ import os
                 model.cancelSleepTimer()
                 return
             }
-            guard let nextEpisode = model.nextEpisode, let current = model.episode else { return }
+            guard let source = model.source, let current = model.episode else { return }
             model.advanceTask = Task { [weak model] in
                 do {
-                    let next = try await nextEpisode(current)
+                    let next = try await model?.successor(after: current, from: source)
                     guard !Task.isCancelled, let next, next.id != current.id else { return }
-                    model?.select(next, nextEpisode: nextEpisode)
+                    model?.select(next, from: source)
                 } catch {
                     if !Task.isCancelled { model?.message = "Couldn’t load the next episode." }
+                }
+            }
+        }
+        observe(AVPlayerItem.playbackStalledNotification) { model, note in
+            guard model.active, let item = note.object as? AVPlayerItem,
+                  item === model.player.currentItem, model.stallTask == nil else { return }
+            model.stallTask = Task { [weak model] in
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                guard let model else { return }
+                model.stallTask = nil
+                if model.active, model.player.currentItem === item, model.player.timeControlStatus != .playing {
+                    model.fail()
                 }
             }
         }
@@ -169,9 +204,38 @@ import os
         }
     }
 
-    func playFromPlaylist(_ next: Episode, library: Library) {
-        select(next) { current in
-            Self.successor(of: current, in: library.playlist)
+    func attach(_ library: Library) {
+        self.library = library
+    }
+
+    func selectPreview(_ episode: Episode, episodes: [Episode]) {
+        let token = UUID()
+        preview = episodes
+        let file = previewFile(token)
+        do {
+            try JSONEncoder().encode(episodes).write(to: file, options: .atomic)
+        } catch { message = "Couldn’t save the show queue." }
+        select(episode, from: .preview(token))
+    }
+
+    private func previewFile(_ token: UUID) -> URL {
+        URL.applicationSupportDirectory.appending(path: "show-queue-" + token.uuidString)
+    }
+
+    private func successor(after current: Episode, from source: Source) async throws -> Episode? {
+        guard let library else { return nil }
+        switch source {
+        case .playlist: return Self.successor(of: current, in: library.playlist)
+        case .downloads: return Self.successor(of: current, in: library.saved)
+        case let .downloadedShow(feed, name):
+            return Self.successor(of: current, in: library.downloads(for: feed, name: name, episodes: [current]))
+        case .recent: return try await history.recent(now: .now, limit: 1, after: current).first
+        case let .feed(url): return try await history.episodes(for: url, after: current, limit: 1).first
+        case let .preview(token):
+            if preview.isEmpty {
+                preview = try JSONDecoder().decode([Episode].self, from: Data(contentsOf: previewFile(token)))
+            }
+            return Self.successor(of: current, in: preview)
         }
     }
 
@@ -180,15 +244,25 @@ import os
         return episodes.dropFirst(index + 1).first
     }
 
-    func select(_ next: Episode, nextEpisode: @escaping NextEpisode) {
-        self.nextEpisode = nextEpisode
+    func select(_ next: Episode, from newSource: Source) {
+        let oldSource = source
+        if newSource != source || episode?.id != next.id {
+            if let data = try? JSONEncoder().encode(Session(episode: next, source: newSource)) {
+                UserDefaults.standard.set(data, forKey: "playbackSession")
+                UserDefaults.standard.removeObject(forKey: "episode")
+            }
+        }
+        source = newSource
+        if case let .preview(token) = oldSource, oldSource != newSource {
+            try? FileManager.default.removeItem(at: previewFile(token))
+            if !newSource.isPreview { preview.removeAll() }
+        }
         if next.id != episode?.id {
             if sleepTimer == .episodeEnd { cancelSleepTimer() }
             pause()
             unload()
             episode = next
             restoreOffset()
-            UserDefaults.standard.set(try? JSONEncoder().encode(next), forKey: "episode")
             save()
         }
         play()
@@ -261,7 +335,8 @@ import os
         guard let episode, !active else { return }
         playbackFailed = false
         if startupLog.isEnabled {
-            startInterval = startupLog.beginInterval("Play to player start", id: startupLog.makeSignpostID())
+            let media = FileManager.default.fileExists(atPath: Downloads.location(episode.url).path) ? "download" : "stream"
+            startInterval = startupLog.beginInterval("Play to player start", id: startupLog.makeSignpostID(), "Source: \(media, privacy: .public)")
         }
         active = true
         configureTimeObserver()
@@ -343,6 +418,8 @@ import os
     }
 
     func pause() {
+        stallTask?.cancel()
+        stallTask = nil
         advanceTask?.cancel()
         advanceTask = nil
         endStartupInterval("cancelled")
