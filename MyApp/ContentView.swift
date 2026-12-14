@@ -239,7 +239,11 @@ struct ContentView: View {
                     if !downloads.isEmpty {
                         Text("Downloads").font(.title2.bold())
                         ForEach(downloads) { episode in
-                            EpisodeRow(playback: playback, episode: episode, library: library, select: playback.select)
+                            EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                                playback.select(selected) { [library] current in
+                                    Playback.successor(of: current, in: library.saved)
+                                }
+                            }
                         }
                     }
                     if let message = library.message { Text(message).foregroundStyle(.secondary) }
@@ -254,9 +258,7 @@ struct ContentView: View {
     }
 
     private var podcasts: some View {
-        CatalogView(library: library, playback: playback, initial: nil, embedded: true) { episode in
-            playback.select(episode)
-        }
+        CatalogView(library: library, playback: playback, initial: nil, embedded: true)
     }
 }
 
@@ -278,7 +280,11 @@ private struct RecentRows: View {
         let query = Query(version: library.archiveVersion, date: date, history: playback.historyVersion)
         LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(rows) { episode in
-                EpisodeRow(playback: playback, episode: episode, library: library, select: playback.select)
+                EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                    playback.select(selected) { [archive = library.archive, date] current in
+                        try await archive.recent(now: date, limit: 1, after: current).first
+                    }
+                }
                 Divider()
             }
             if more {
@@ -440,7 +446,6 @@ private struct CatalogView: View {
     @State private var message: String?
     @State private var loading = false
     @State private var request: Task<Void, Never>?
-    let select: (Episode) -> Void
 
     @AppStorage("catalogRegion") private var regionOverride = ""
     private static let regions = Locale.Region.isoRegions.map(\.identifier)
@@ -599,8 +604,18 @@ private struct CatalogView: View {
                                 .pickerStyle(.segmented)
                             }
                             if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
-                            ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
-                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
+                            let filtered = downloadsOnly && !downloads.isEmpty
+                            let displayed = filtered ? downloads : episodes
+                            ForEach(displayed) { episode in
+                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
+                                    let archivedFeed = !filtered && library.follows.contains(where: { $0.url == feedURL }) ? feedURL : nil
+                                    playback.select(selected) { [archive = library.archive] current in
+                                        if let archivedFeed {
+                                            return try await archive.episodes(for: archivedFeed, after: current, limit: 1).first
+                                        }
+                                        return Playback.successor(of: current, in: displayed)
+                                    }
+                                }
                             }
                             if moreEpisodes, !downloadsOnly, let feedURL {
                                 Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }

@@ -44,7 +44,9 @@ import os
     private(set) var showsStarting = false
     private var startupTask: Task<Void, Never>?
     var message: String?
-    private weak var playlistLibrary: Library?
+    typealias NextEpisode = @MainActor (Episode) async throws -> Episode?
+    private var nextEpisode: NextEpisode?
+    private var advanceTask: Task<Void, Never>?
     private let player = AVPlayer()
     private(set) var historyVersion = 0
     private var lastMarked: URL?
@@ -118,13 +120,18 @@ import os
             model.unload()
             if model.sleepTimer == .episodeEnd {
                 model.cancelSleepTimer()
-                model.playlistLibrary = nil
                 return
             }
-            if let library = model.playlistLibrary, let current = model.episode,
-               let index = library.playlist.firstIndex(where: { $0.id == current.id }), index + 1 < library.playlist.count {
-                model.playFromPlaylist(library.playlist[index + 1], library: library)
-            } else { model.playlistLibrary = nil }
+            guard let nextEpisode = model.nextEpisode, let current = model.episode else { return }
+            model.advanceTask = Task { [weak model] in
+                do {
+                    let next = try await nextEpisode(current)
+                    guard !Task.isCancelled, let next, next.id != current.id else { return }
+                    model?.select(next, nextEpisode: nextEpisode)
+                } catch {
+                    if !Task.isCancelled { model?.message = "Couldn’t load the next episode." }
+                }
+            }
         }
         observe(AVPlayerItem.failedToPlayToEndTimeNotification) { model, note in
             guard note.object as? AVPlayerItem === model.player.currentItem else { return }
@@ -162,12 +169,18 @@ import os
     }
 
     func playFromPlaylist(_ next: Episode, library: Library) {
-        select(next)
-        playlistLibrary = library
+        select(next) { current in
+            Self.successor(of: current, in: library.playlist)
+        }
     }
 
-    func select(_ next: Episode) {
-        playlistLibrary = nil
+    static func successor(of current: Episode, in episodes: [Episode]) -> Episode? {
+        guard let index = episodes.firstIndex(where: { $0.id == current.id }) else { return nil }
+        return episodes.dropFirst(index + 1).first
+    }
+
+    func select(_ next: Episode, nextEpisode: @escaping NextEpisode) {
+        self.nextEpisode = nextEpisode
         if next.id != episode?.id {
             if sleepTimer == .episodeEnd { cancelSleepTimer() }
             pause()
@@ -236,6 +249,8 @@ import os
     func toggle() { if active { pause() } else { play() } }
 
     func play() {
+        advanceTask?.cancel()
+        advanceTask = nil
         guard let episode, !active else { return }
         playbackFailed = false
         if startupLog.isEnabled {
@@ -321,6 +336,8 @@ import os
     }
 
     func pause() {
+        advanceTask?.cancel()
+        advanceTask = nil
         endStartupInterval("cancelled")
         let cancellingStart = startupTask != nil
         finishStartup()
