@@ -208,6 +208,9 @@ fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
                 .border(0.5.dp, SheetBorder, sheet)
                 .pointerInput(Unit) {}
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                // Met grote systeemletters past het blad soms niet meer: dan schuift de inhoud,
+                // zodat de knoppen bereikbaar blijven (zoals iOS sinds fce986f).
+                .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
         ) {
             // Het greepje en de kop: omlaag vegen sluit het blad.

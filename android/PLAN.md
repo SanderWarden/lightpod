@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `aaa6e3b`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `fce986f`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -390,6 +390,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - onder "…" staan Show notes, de playlist en downloaden of de download verwijderen. **Nieuw: shownotes.** De feedlezer bewaart per aflevering `description`, anders `content:encoded`, anders `itunes:summary`, hooguit 10.000 tekens (`Episode.notes`, in de JSON van het archief, dus zonder nieuwe databaseversie). Ze verschijnen na de volgende verversing of bij het openen van een podcast. De shownotes openen in een eigen blad; links zijn aan te tikken;
   - de accentkleur is `#63E6E2` in plaats van Apple's mint (`#00DAC3`);
   - verschillen tussen de twee: Android tekent de schuifbalk zelf (dun, met een klein bolletje), iOS houdt de gewone `Slider` in de accentkleur. Op een podcastpagina verbergt Android de kleine kop; iOS laat hem staan boven de navigatiebalk.
+- `fce986f` (Sander, op het iOS-ontwerp): de teksten groeien mee met de lettergrootte van het systeem, en het afspeelblad schuift als het met grote letters niet meer past, zodat de knoppen bereikbaar blijven. Op Android groeiden de teksten al mee (ze staan in `sp`); nieuw is dat het afspeelblad schuift. Verschil: op iOS kun je het blad ook omhoog trekken tot schermhoogte (bij de grootste letters staat het meteen zo); op Android is het blad zo hoog als de inhoud, hooguit 90% van het scherm, en schuift het daarboven.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
