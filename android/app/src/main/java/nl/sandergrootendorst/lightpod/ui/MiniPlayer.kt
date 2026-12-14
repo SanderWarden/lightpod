@@ -94,7 +94,8 @@ import kotlin.math.roundToInt
 // Ontwerp "Lightpod – compact redesign", A. Nieuw ten opzichte van iOS (tot en met 86c484e), waar
 // slaaptimer, 15 seconden en de schuifbalk in de minispeler zelf staan:
 // - de spelerbalk onderaan is plat: een dunne voortgangslijn, titel met podcast en resterende tijd,
-//   en één knop afspelen/pauze (of Retry na een fout). Tikken op de titel opent het afspeelblad;
+//   15 seconden terug, afspelen/pauze en 15 seconden vooruit (of Retry na een fout). Tikken op de
+//   titel opent het afspeelblad;
 // - het afspeelblad schuift van onderen over de lijst: podcast en datum, titel, de schuifbalk,
 //   één rij knoppen (slaaptimer, 15 s terug, afspelen/pauze, 15 s vooruit, meer) en de shownotes.
 // De voortgang loopt alleen mee zolang de app in beeld is (Playback.setVisible); op de achtergrond niet.
@@ -143,6 +144,10 @@ fun PlayerBar(playback: Playback, onOpen: () -> Unit) {
                     Text(stringResource(R.string.retry))
                 }
             } else {
+                // 15 seconden terug, afspelen/pauze en 15 seconden vooruit, zoals in ontwerp B.
+                RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind) {
+                    Fifteen(forward = false, size = 24.dp)
+                }
                 RoundButton(
                     stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
                     Color.Transparent,
@@ -154,6 +159,9 @@ fun PlayerBar(playback: Playback, onOpen: () -> Unit) {
                         tint = Color.White,
                         modifier = Modifier.size(22.dp),
                     )
+                }
+                RoundButton(stringResource(R.string.forward_15_seconds), Color.Transparent, playback::forward) {
+                    Fifteen(forward = true, size = 24.dp)
                 }
             }
         }
