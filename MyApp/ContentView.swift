@@ -11,12 +11,6 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                tabButton("Episodes", value: .episodes)
-                tabButton("Podcasts", value: .podcasts)
-                tabButton("Playlist", value: .playlist)
-            }
-            Divider()
             ZStack(alignment: .top) {
                 episodes
                     .opacity(destination == .episodes ? 1 : 0)
@@ -34,8 +28,6 @@ struct ContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
             if let episode = playback.episode {
                 VStack(spacing: 0) {
                     Divider()
@@ -80,6 +72,12 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .background(Color(red: 0.045, green: 0.20, blue: 0.19))
+            }
+            Divider()
+            HStack(spacing: 0) {
+                tabButton("Episodes", value: .episodes)
+                tabButton("Podcasts", value: .podcasts)
+                tabButton("Playlist", value: .playlist)
             }
         }
         .task { await library.loadIfNeeded() }
@@ -144,7 +142,7 @@ struct ContentView: View {
                 .foregroundStyle(selected ? .primary : .secondary)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(selected ? Color.teal.opacity(0.10) : .clear)
-                .overlay(alignment: .bottom) {
+                .overlay(alignment: .top) {
                     if selected { Rectangle().fill(.teal).frame(height: 3) }
                 }
                 .contentShape(Rectangle())
@@ -173,10 +171,39 @@ struct ContentView: View {
         }
     }
 
+    private var addPodcastsInvitation: some View {
+        Button {
+            destination = .podcasts
+        } label: {
+            ZStack {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 134, weight: .light))
+                    .foregroundStyle(.mint.opacity(0.13))
+                    .accessibilityHidden(true)
+                VStack(spacing: 8) {
+                    Label("Add podcasts", systemImage: "plus")
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(.mint)
+                    Text("You’re not following any podcasts yet.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, minHeight: 180)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var episodes: some View {
-        NavigationStack {
+        GeometryReader { geometry in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if library.isLoaded && library.follows.isEmpty {
+                        addPodcastsInvitation
+                    } else {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("Recent Episodes").font(.title2.bold())
@@ -196,19 +223,9 @@ struct ContentView: View {
                         }
                         if library.refreshing { ProgressView("Checking for new episodes…") }
                         if library.isLoaded {
-                            if library.follows.isEmpty {
-                                Text("You’re not following any podcasts yet.")
-                                    .foregroundStyle(.secondary)
-                                Button {
-                                    destination = .podcasts
-                                } label: {
-                                    Label("Add podcasts", systemImage: "plus")
-                                }
-                                .buttonStyle(.bordered)
-                            } else {
-                                RecentRows(library: library, playback: playback, date: listDate)
-                            }
+                            RecentRows(library: library, playback: playback, date: listDate)
                         } else { ProgressView("Loading library…") }
+                    }
                     }
                     let downloads = library.saved
                     if !downloads.isEmpty {
@@ -222,7 +239,7 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: 520)
                 .padding(24)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: library.isLoaded && library.follows.isEmpty && library.saved.isEmpty ? geometry.size.height : nil)
             }
             .refreshable { await library.pullToRefresh() }
         }
@@ -414,161 +431,170 @@ private struct CatalogView: View {
     @State private var request: Task<Void, Never>?
     let select: (Episode) -> Void
 
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Podcast name or RSS link", text: Binding(get: { query }, set: editQuery))
+                .textFieldStyle(.plain)
+                .focused($searching)
+                .submitLabel(.search)
+                .onSubmit(search)
+            if !query.isEmpty {
+                Button {
+                    editQuery("")
+                    searching = true
+                } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+            Button("Search", action: search)
+                .buttonStyle(.borderedProminent)
+                .tint(.mint)
+                .foregroundStyle(.black)
+                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(12)
+        .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+    }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                            TextField("Podcast name or RSS link", text: $query)
-                                .textFieldStyle(.plain)
-                                .focused($searching)
-                                .submitLabel(.search)
-                                .onSubmit(search)
-                            if !query.isEmpty {
-                                Button {
-                                    request?.cancel()
-                                    query = ""
-                                    shows = []
-                                    loading = false
-                                    message = nil
-                                    searching = true
-                                } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Clear search")
-                            }
-                            Button("Search", action: search)
-                                .buttonStyle(.borderedProminent)
-                                .tint(.mint)
-                                .foregroundStyle(.black)
-                                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                        .padding(12)
-                        .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+        VStack(spacing: 0) {
+            searchBar
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(.background)
+            NavigationStack {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                    if feedTitle == nil {
+                        if loading { ProgressView("Loading…") }
+                        if let message { Text(message).foregroundStyle(.secondary) }
+                        if let error = library.message { Text(error).foregroundStyle(.secondary) }
                     }
-                if feedTitle == nil {
-                    if loading { ProgressView("Loading…") }
-                    if let message { Text(message).foregroundStyle(.secondary) }
-                    if let error = library.message { Text(error).foregroundStyle(.secondary) }
-                }
-                    if embedded && shows.isEmpty && !loading && message == nil {
-                        Text("Following").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                            if library.follows.isEmpty {
-                                VStack(spacing: 12) {
-                                    Image(systemName: "antenna.radiowaves.left.and.right")
-                                        .font(.largeTitle)
-                                        .foregroundStyle(.teal)
-                                        .accessibilityHidden(true)
-                                    Text("No podcasts followed yet").font(.title2.bold())
-                                    Text("Search for a podcast and choose Follow to see its latest episodes.")
-                                        .foregroundStyle(.secondary)
-                                        .frame(maxWidth: 350)
-                                }
-                                .multilineTextAlignment(.center)
-                                .padding(24)
-                                .frame(maxWidth: .infinity)
-                                .background(.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+                        if embedded && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && shows.isEmpty && !loading && message == nil {
+                            if !library.follows.isEmpty {
+                                Text("Following").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             }
-                            ForEach(library.follows) { show in
+                                ForEach(library.follows) { show in
+                                    Button {
+                                        open(show.url, title: show.title)
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
+                                            Text(show.title).font(.headline)
+                                            Spacer()
+                                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                        }
+                                        .frame(minHeight: 48)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    Divider()
+                                }
+                        } else {
+                            ForEach(shows) { show in
                                 Button {
-                                    open(show.url, title: show.title)
+                                    if let url = show.feedUrl { open(url, title: show.collectionName) }
                                 } label: {
                                     HStack {
-                                        Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
-                                        Text(show.title).font(.headline)
+                                        Text(show.collectionName).multilineTextAlignment(.leading)
                                         Spacer()
-                                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                        Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
                                     }
                                     .frame(minHeight: 48)
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
-                                Divider()
-                            }
-                    } else {
-                        ForEach(shows) { show in
-                            Button {
-                                if let url = show.feedUrl { open(url, title: show.collectionName) }
-                            } label: {
-                                HStack {
-                                    Text(show.collectionName).multilineTextAlignment(.leading)
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
-                                }
-                                .frame(minHeight: 48)
-                                .contentShape(Rectangle())
                             }
                         }
-                    }
-                }
-                .frame(maxWidth: 520, alignment: .leading)
-                .padding(24)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationDestination(isPresented: Binding(
-                get: { feedTitle != nil },
-                set: { showing in
-                    if !showing {
-                        request?.cancel()
-                        feedTitle = nil
-                        feedURL = nil
-                        loading = false
-                        message = nil
-                    }
-                }
-            )) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                if let feedURL, let feedTitle {
-                    let title = episodes.first?.show ?? feedTitle
-                    let following = library.follows.contains { $0.url == feedURL }
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(title.isEmpty ? feedTitle : title)
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        if !episodes.isEmpty || following {
-                            Button {
-                                Task { await library.toggle(feedURL, title: title, episodes: episodes, validators: validators) }
-                            } label: {
-                                Label(following ? "Unfollow" : "Follow", systemImage: following ? "checkmark" : "plus")
-                                    .font(.headline)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 44)
-                                    .foregroundStyle(.black)
-                                    .background(.mint, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let error = library.message { Text(error).foregroundStyle(.secondary) }
-                if loading { ProgressView("Loading…").padding() }
-                if let message { Text(message).foregroundStyle(.secondary).padding() }
-                    if let feedTitle {
-                        let showName = episodes.first?.show ?? feedTitle
-                        let downloads = library.downloads(for: feedURL, name: showName, episodes: episodes)
-                        if !downloads.isEmpty {
-                            Picker("Show episodes", selection: $downloadsOnly) {
-                                Text("All Episodes").tag(false)
-                                Text("Downloaded (\(downloads.count))").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
-                        ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
-                            EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
-                        }
-                        if moreEpisodes, !downloadsOnly, let feedURL {
-                            Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
-                                .disabled(loading)
-                        }
-                    }
                     }
                     .frame(maxWidth: 520, alignment: .leading)
                     .padding(24)
                     .frame(maxWidth: .infinity)
+                }
+                .overlay {
+                    if embedded && library.follows.isEmpty && query.isEmpty && shows.isEmpty &&
+                        !loading && message == nil && library.message == nil {
+                        VStack(spacing: 12) {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                                .font(.largeTitle)
+                                .foregroundStyle(.mint)
+                                .accessibilityHidden(true)
+                            Text("No podcasts followed yet").font(.title2.bold())
+                            Text("Search for a podcast and choose Follow to see its latest episodes.")
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: 350)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                    }
+                }
+                .navigationDestination(isPresented: Binding(
+                    get: { feedTitle != nil },
+                    set: { showing in
+                        if !showing && feedTitle != nil {
+                            request?.cancel()
+                            feedTitle = nil
+                            feedURL = nil
+                            loading = false
+                            message = nil
+                        }
+                    }
+                )) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            if let feedTitle {
+                                let title = episodes.first?.show ?? feedTitle
+                                Text(title.isEmpty ? feedTitle : title)
+                                    .font(.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                    if let error = library.message { Text(error).foregroundStyle(.secondary) }
+                    if loading { ProgressView("Loading…").padding() }
+                    if let message { Text(message).foregroundStyle(.secondary).padding() }
+                        if let feedTitle {
+                            let showName = episodes.first?.show ?? feedTitle
+                            let downloads = library.downloads(for: feedURL, name: showName, episodes: episodes)
+                            if !downloads.isEmpty {
+                                Picker("Show episodes", selection: $downloadsOnly) {
+                                    Text("All Episodes").tag(false)
+                                    Text("Downloaded (\(downloads.count))").tag(true)
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
+                            ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
+                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
+                            }
+                            if moreEpisodes, !downloadsOnly, let feedURL {
+                                Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
+                                    .disabled(loading)
+                            }
+                        }
+                        }
+                        .frame(maxWidth: 520, alignment: .leading)
+                        .padding(24)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .toolbar {
+                        if let feedURL, let feedTitle {
+                            let following = library.follows.contains { $0.url == feedURL }
+                            if following || !episodes.isEmpty {
+                                ToolbarItem(placement: .primaryAction) {
+                                    Button {
+                                        let title = episodes.first?.show ?? feedTitle
+                                        Task { await library.toggle(feedURL, title: title, episodes: episodes, validators: validators) }
+                                    } label: {
+                                        Label(following ? "Unfollow" : "Follow", systemImage: following ? "checkmark" : "plus")
+                                            .labelStyle(.titleAndIcon)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.mint)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -596,10 +622,23 @@ private struct CatalogView: View {
         .onDisappear { request?.cancel() }
     }
 
+    private func editQuery(_ text: String) {
+        guard text != query else { return }
+        request?.cancel()
+        query = text
+        shows = []
+        loading = false
+        message = nil
+        feedTitle = nil
+        feedURL = nil
+    }
+
     private func search() {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return }
         searching = false
+        feedTitle = nil
+        feedURL = nil
         if let url = URL(string: term), ["https", "http"].contains(url.scheme), url.host != nil {
             open(url, title: "Episodes")
         } else {
