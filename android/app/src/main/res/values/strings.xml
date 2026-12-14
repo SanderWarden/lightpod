@@ -16,6 +16,15 @@
     <string name="show_more_episodes">Show More Episodes</string>
     <string name="recent_empty">Episodes from podcasts you follow appear here.</string>
 
+    <!-- Afspelen -->
+    <string name="choose_episode">Choose an episode in Podcasts</string>
+    <string name="starting">Starting…</string>
+    <string name="pause">Pause</string>
+    <string name="resume_playback">Resume playback</string>
+    <string name="back_15_seconds">Back 15 seconds</string>
+    <string name="plays_episode">Plays this episode.</string>
+    <string name="pauses_episode">Pauses this episode.</string>
+
     <!-- Podcasts -->
     <string name="search_placeholder">Podcast name or RSS link</string>
     <string name="clear_search">Clear search</string>

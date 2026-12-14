@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.Library
+import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.description
 
@@ -69,13 +70,14 @@ private class RecentRows {
 }
 
 @Composable
-fun EpisodesScreen(library: Library, onAddPodcasts: () -> Unit) {
+fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Unit) {
     val recent = remember { RecentRows() }
     val showsRecent = library.isLoaded && library.follows.isNotEmpty()
     if (showsRecent) {
         val version = library.archiveVersion
         val date = library.listDate
-        LaunchedEffect(version, date) {
+        val history = playback.historyVersion
+        LaunchedEffect(version, date, history) {
             recent.pages = 1
             recent.load(library, date, 1)
         }
@@ -98,6 +100,7 @@ fun EpisodesScreen(library: Library, onAddPodcasts: () -> Unit) {
                 modifier = Modifier.content().padding(bottom = 16.dp),
             )
         }
+        item { NowPlayingCard(playback, Modifier.content().padding(bottom = 16.dp)) }
         item {
             Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -148,7 +151,7 @@ fun EpisodesScreen(library: Library, onAddPodcasts: () -> Unit) {
         } else {
             items(recent.rows) { episode ->
                 Column(Modifier.content()) {
-                    EpisodeRow(episode)
+                    EpisodeRow(episode, playback, select = playback::select)
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                 }
             }
@@ -167,6 +170,9 @@ fun EpisodesScreen(library: Library, onAddPodcasts: () -> Unit) {
             }
         }
         library.message?.let { message ->
+            item { Text(message, color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
+        }
+        playback.message?.let { message ->
             item { Text(message, color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
         }
     }

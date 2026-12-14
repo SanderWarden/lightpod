@@ -12,29 +12,55 @@ import nl.sandergrootendorst.lightpod.ui.LightpodApp
 
 // Tegenhanger van MyApp.swift.
 class MainActivity : ComponentActivity() {
-    private lateinit var library: Library
+    private lateinit var app: Shared
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        library = sharedLibrary(this)
+        app = shared(this)
         // De app is altijd donker, dus de statusbalk krijgt altijd lichte iconen.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        setContent { LightpodApp(library) }
+        setContent { LightpodApp(app.library, app.playback) }
     }
 
     override fun onResume() {
         super.onResume()
         // Zoals scenePhase .active op iOS: de lijsten gelden vanaf nu.
-        library.listDate = System.currentTimeMillis()
+        app.library.listDate = System.currentTimeMillis()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Zoals scenePhase niet-.active op iOS: de luisterpositie bewaren.
+        app.playback.save()
     }
 }
 
-@Volatile private var shared: Library? = null
+/** Wat de hele app deelt, zolang die draait: de schermen en de mediadienst. */
+class Shared(val library: Library, val playback: Playback, val player: MediaPlayer)
 
-/** Eén bibliotheek voor de hele app, zolang die draait. */
-private fun sharedLibrary(context: Context): Library = shared ?: synchronized(Library::class.java) {
-    shared ?: Library(EpisodeArchive(AndroidDatabase(context)), MainScope()).also { shared = it }
+@Volatile private var shared: Shared? = null
+
+/** Eén bibliotheek en één speler voor de hele app. Alleen aanroepen vanaf de hoofdthread. */
+fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java) {
+    shared ?: run {
+        val app = context.applicationContext
+        val archive = EpisodeArchive(AndroidDatabase(app))
+        val scope = MainScope()
+        val player = MediaPlayer(app)
+        val playback = Playback(archive, player, PreferenceSettings(app), scope)
+        player.playback = playback
+        Shared(Library(archive, scope), playback, player).also { shared = it }
+    }
+}
+
+/** De laatst gekozen aflevering, in Androids SharedPreferences (UserDefaults op iOS). */
+private class PreferenceSettings(context: Context) : PlaybackSettings {
+    private val preferences = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
+
+    override var episode: String?
+        get() = preferences.getString("episode", null)
+        set(value) = preferences.edit().putString("episode", value).apply()
 }

@@ -37,6 +37,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
 
     // Unittests draaien op de bouw-pc, niet op de telefoon. Daar ontbreken Androids eigen
     // JSON en SQLite, dus gebruiken de tests een gewone versie daarvan.

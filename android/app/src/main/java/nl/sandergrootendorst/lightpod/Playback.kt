@@ -1,0 +1,276 @@
+package nl.sandergrootendorst.lightpod
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Tegenhanger van Playback.swift: wat er speelt, en de keuzes daaromheen.
+// De speler zelf (Media3) zit achter AudioPlayer, zodat deze keuzes zonder telefoon te testen zijn.
+// Nog niet in deze stap: de playlist (fase 3) en gedownloade afleveringen (fase 4).
+
+/** Wat Playback van de speler nodig heeft. Op de telefoon Media3 (PlaybackService.kt), in de tests een nepspeler. */
+interface AudioPlayer {
+    /** Er is een aflevering geladen (AVPlayer.currentItem op iOS). */
+    val loaded: Boolean
+
+    /** Speelt er nu echt geluid. */
+    val playing: Boolean
+
+    /** De positie in milliseconden; alleen zinvol als er iets geladen is. */
+    val position: Long
+
+    var listener: Listener?
+
+    /** Laadt de aflevering en zet hem op de gegeven plek, zonder te spelen. */
+    fun load(episode: Episode, startMs: Long)
+    fun play()
+    fun pause()
+    fun seekTo(ms: Long)
+    fun unload()
+
+    /** Wat de speler zelf meldt. */
+    interface Listener {
+        /** Er klinkt geluid (timeControlStatus == .playing). */
+        fun onPlaying()
+
+        /** De aflevering is afgelopen (didPlayToEndTime). */
+        fun onEnded()
+
+        /** Afspelen lukt niet (status .failed of failedToPlayToEndTime). */
+        fun onFailed()
+
+        /** Het systeem pauzeerde: koptelefoon eruit, of een andere app nam het geluid over. */
+        fun onSystemPause()
+
+        /** Een telefoontje of kort ander geluid onderbreekt; de speler gaat daarna zelf verder. */
+        fun onInterrupted()
+    }
+}
+
+/** Waar de laatst gekozen aflevering bewaard wordt (UserDefaults "episode" op iOS). */
+interface PlaybackSettings {
+    var episode: String?
+}
+
+class Playback(
+    private val archive: EpisodeArchive,
+    private val player: AudioPlayer,
+    private val settings: PlaybackSettings,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val startingDelayMs: Long = 500,
+) : AudioPlayer.Listener {
+
+    var episode by mutableStateOf<Episode?>(null)
+        private set
+    var active by mutableStateOf(false)
+        private set
+    var showsStarting by mutableStateOf(false)
+        private set
+    var message by mutableStateOf<String?>(null)
+
+    /** Gaat omhoog als er iets in de luistergeschiedenis verandert, zodat de lijsten opnieuw laden. */
+    var historyVersion by mutableIntStateOf(0)
+        private set
+
+    private var startup: Job? = null
+    private var lastMarked: String? = null
+    private var history: Job? = null
+    private var offsetReady = false
+    private var savedOffset = 0L
+    private var selection = 0
+    private var offset = 0L
+
+    init {
+        episode = settings.episode?.let {
+            try {
+                Episode.fromJson(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        player.listener = this
+        restoreOffset()
+    }
+
+    fun select(next: Episode) {
+        if (next.id != episode?.id) {
+            pause()
+            unload()
+            episode = next
+            restoreOffset()
+            settings.episode = next.toJson()
+            save()
+        }
+        play()
+    }
+
+    override fun onPlaying() {
+        val episode = episode ?: return
+        finishStartup()
+        markListened(episode)
+    }
+
+    override fun onEnded() {
+        pause()
+        seek(0)
+        unload()
+    }
+
+    override fun onFailed() = fail()
+
+    override fun onSystemPause() {
+        if (active) pause()
+    }
+
+    override fun onInterrupted() = save()
+
+    private fun markListened(episode: Episode) {
+        if (lastMarked == episode.id) return
+        lastMarked = episode.id
+        enqueueHistory {
+            try {
+                if (withContext(io) { archive.markHeard(episode.url) }) historyVersion += 1
+            } catch (error: Exception) {
+                if (lastMarked == episode.id) lastMarked = null
+                throw error
+            }
+        }
+    }
+
+    /** Voert opslagwerk één voor één uit, in de volgorde van aanvragen. */
+    private fun enqueueHistory(work: suspend () -> Unit) {
+        val previous = history
+        history = scope.launch {
+            previous?.join()
+            try {
+                work()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = "Couldn’t save your listening history."
+            }
+        }
+    }
+
+    /** Wacht tot het opslagwerk klaar is (voor de tests). */
+    internal suspend fun awaitHistory() {
+        history?.join()
+    }
+
+    private fun restoreOffset() {
+        selection += 1
+        val current = selection
+        offsetReady = false
+        offset = 0
+        val episode = episode ?: return
+        enqueueHistory {
+            if (selection != current) return@enqueueHistory
+            var position = 0L
+            try {
+                position = (withContext(io) { archive.position(episode.url) } * 1000).toLong()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = "Couldn’t restore your listening position."
+            }
+            if (selection != current) return@enqueueHistory
+            offset = position
+            savedOffset = position
+            offsetReady = true
+            if (active) startPlayer(episode)
+        }
+    }
+
+    private fun unload() = player.unload()
+
+    fun toggle() = if (active) pause() else play()
+
+    fun play() {
+        val episode = episode ?: return
+        if (active) return
+        active = true
+        startup = scope.launch {
+            delay(startingDelayMs)
+            if (active && !player.playing) showsStarting = true
+        }
+        message = null
+        startPlayer(episode)
+    }
+
+    private fun startPlayer(episode: Episode) {
+        if (!offsetReady) return
+        if (!player.loaded) player.load(episode, offset)
+        player.play()
+    }
+
+    private fun finishStartup() {
+        startup?.cancel()
+        startup = null
+        showsStarting = false
+    }
+
+    fun pause() {
+        val cancellingStart = startup != null
+        finishStartup()
+        active = false
+        player.pause()
+        save()
+        if (cancellingStart) unload()
+    }
+
+    /** De melding is weggeveegd: pauzeren en de aflevering loslaten. */
+    fun dismiss() {
+        pause()
+        unload()
+    }
+
+    private fun fail() {
+        pause()
+        unload()
+        message = "Couldn’t play this episode. Check your connection and try again."
+    }
+
+    /** Bewaart de positie, bij pauze en als de app naar de achtergrond gaat. */
+    fun save() {
+        if (player.loaded) offset = maxOf(0, player.position)
+        storeOffset()
+    }
+
+    private fun storeOffset() {
+        val episode = episode ?: return
+        if (!offsetReady || savedOffset == offset) return
+        val position = offset
+        savedOffset = position
+        enqueueHistory {
+            try {
+                withContext(io) { archive.savePosition(position / 1000.0, episode.url) }
+            } catch (error: Exception) {
+                if (this.episode?.id == episode.id) savedOffset = UNSAVED
+                throw error
+            }
+        }
+    }
+
+    fun rewind() = seek(maxOf(0, (if (player.loaded) player.position else offset) - 15_000))
+
+    private fun seek(ms: Long) {
+        offset = ms
+        storeOffset()
+        player.seekTo(ms)
+    }
+
+    private companion object {
+        /** Geen geldige positie: de volgende keer wordt hoe dan ook opgeslagen (-.infinity op iOS). */
+        const val UNSAVED = Long.MIN_VALUE
+    }
+}

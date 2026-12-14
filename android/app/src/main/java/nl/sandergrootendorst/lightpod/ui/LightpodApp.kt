@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 import nl.sandergrootendorst.lightpod.Library
+import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 
 // Tegenhanger van ContentView.swift: de drie tabbladen. Playlist is nog leeg.
@@ -49,7 +50,7 @@ private enum class Destination(@StringRes val title: Int) {
 }
 
 @Composable
-fun LightpodApp(library: Library) {
+fun LightpodApp(library: Library, playback: Playback) {
     LightpodTheme {
         var destination by rememberSaveable { mutableStateOf(Destination.Episodes) }
         val scope = rememberCoroutineScope()
@@ -87,11 +88,15 @@ fun LightpodApp(library: Library) {
             Box(Modifier.fillMaxSize()) {
                 when {
                     destination == Destination.Episodes ->
-                        EpisodesScreen(library, onAddPodcasts = { select(Destination.Podcasts) })
+                        EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
                     !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
                         Progress(stringResource(R.string.loading_library))
                     }
-                    destination == Destination.Podcasts -> CatalogScreen(library, catalog)
+                    // Na kiezen ga je naar Episodes, zoals op iOS.
+                    destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback) { episode ->
+                        playback.select(episode)
+                        select(Destination.Episodes)
+                    }
                     else -> Text(
                         text = stringResource(destination.title),
                         style = MaterialTheme.typography.headlineLarge,

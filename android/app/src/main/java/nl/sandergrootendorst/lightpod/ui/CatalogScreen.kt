@@ -66,6 +66,7 @@ import nl.sandergrootendorst.lightpod.Catalog
 import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.FeedValidators
 import nl.sandergrootendorst.lightpod.Library
+import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.Show
 import nl.sandergrootendorst.lightpod.feedLink
@@ -183,7 +184,7 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
 }
 
 @Composable
-fun CatalogScreen(library: Library, state: CatalogState) {
+fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, select: (Episode) -> Unit) {
     val focus = LocalFocusManager.current
     val feedTitle = state.feedTitle
     val feedURL = state.feedURL
@@ -225,7 +226,7 @@ fun CatalogScreen(library: Library, state: CatalogState) {
                 item { SectionTitle(stringResource(R.string.episodes_header)) }
             }
             items(state.episodes) { episode ->
-                Box(Modifier.content()) { EpisodeRow(episode, podcastDetail = true) }
+                Box(Modifier.content()) { EpisodeRow(episode, playback, select, podcastDetail = true) }
             }
             if (state.moreEpisodes && feedURL != null) {
                 item {

@@ -55,4 +55,16 @@ object LightpodIcons {
 
     /** waveform */
     val Waveform = icon("Waveform", "M7,18h2V6H7v12zM11,22h2V2h-2v20zM3,14h2v-4H3v4zM15,18h2V6h-2v12zM19,10v4h2v-4h-2z")
+
+    /** play.fill */
+    val Play = icon("Play", "M8,5v14l11,-7z")
+
+    /** pause.fill */
+    val Pause = icon("Pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z")
+
+    /** De pijl van gobackward.15; het getal 15 komt er als tekst in (zie NowPlayingCard). */
+    val Replay = icon(
+        "Replay",
+        "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6 -6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8 -3.58,-8 -8,-8z",
+    )
 }
