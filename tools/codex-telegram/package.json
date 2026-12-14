@@ -1,0 +1,9 @@
+{
+  "name": "codex-telegram",
+  "private": true,
+  "type": "module",
+  "description": "Telegram-brug naar Codex",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node bot.mjs" },
+  "dependencies": { "@openai/codex-sdk": "0.177.4" }
+}
