@@ -39,6 +39,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | Tikken speelt; tikken op wat speelt pauzeert. | Hetzelfde. | = | |
+| Hoesje van de podcast (56 punten) voor de titel, compacte regel (sinds `939ce3c`). | Hetzelfde. | = | |
 | Rondje met afspelen/pauze links; wat speelt heeft een teal titel. | Hetzelfde. | = | |
 | + / ✓ / – voor de playlist. | Hetzelfde. | = | |
 | Downloadknop met wieltje, daarna een mint pijltje; prullenbak. | Hetzelfde. Het wieltje is het Android-wieltje. | ≈ | |

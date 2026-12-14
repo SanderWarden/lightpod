@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `7ff6539`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `939ce3c`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -405,6 +405,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de tijdmeting "Play to player start" zegt nu of de aflevering van het toestel of als stream speelt (Source op iOS);
   - `PLAYBACK-MEASUREMENTS.md` is van iOS; het iOS-bouwnummer (17) geldt niet voor Android.
 - `7ff6539`: alleen meetresultaten van iOS in `PLAYBACK-MEASUREMENTS.md`. Op Android niets te doen.
+- `939ce3c` (Sander, iOS build 18): afleveringsregels tonen weer het hoesje van de podcast (56 punten, `CoverThumbnail`), links van de titel, met 10 punten ertussen. De regel is compacter: 4 punten ruimte boven en onder in plaats van 10, en geen vaste minimale hoogte meer. Dit geldt voor alle lijsten met afleveringen, ook de podcastpagina en de playlist. Het iOS-bouwnummer (18) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
