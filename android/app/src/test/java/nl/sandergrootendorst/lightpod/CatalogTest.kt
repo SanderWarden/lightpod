@@ -189,11 +189,11 @@ class CatalogTest {
 
     @Test
     fun searchUrlMatchesIos() {
-        val url = Catalog.searchUrl("de dag & nacht")
+        val url = Catalog.searchUrl("de dag & nacht", "BE")
         assertTrue(url.startsWith("https://itunes.apple.com/search?"))
         assertTrue(url.contains("term=de%20dag%20%26%20nacht"))
         assertTrue(url.contains("entity=podcast"))
-        assertTrue(url.contains("country=NL"))
+        assertTrue(url.contains("country=BE"))
         assertTrue(url.contains("limit=25"))
     }
 

@@ -1,9 +1,11 @@
 import SwiftUI
+import ImageIO
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @State private var playback = Playback()
     @State private var library = Library()
+    @FocusState private var searching: Bool
     @State private var listDate = Date.now
 
     private enum Destination: Hashable { case episodes, podcasts, playlist }
@@ -11,6 +13,13 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlists")
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity)
             ZStack(alignment: .top) {
                 episodes
                     .opacity(destination == .episodes ? 1 : 0)
@@ -76,10 +85,21 @@ struct ContentView: View {
             Divider()
             HStack(spacing: 0) {
                 tabButton("Episodes", value: .episodes)
-                tabButton("Podcasts", value: .podcasts)
-                tabButton("Playlist", value: .playlist)
+                tabButton("Shows", value: .podcasts)
+                tabButton("Playlists", value: .playlist)
             }
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16, coordinateSpace: .global)
+                .onChanged { drag in
+                    let delta = drag.translation
+                    if searching && delta.height > 24 && delta.height > 1.5 * abs(delta.width) {
+                        searching = false
+                    }
+                },
+            isEnabled: searching
+        )
+        .onChange(of: destination) { _, _ in searching = false }
         .task { await library.loadIfNeeded() }
         .onChange(of: phase, initial: true) { _, value in
             playback.setVisible(value == .active)
@@ -231,7 +251,11 @@ struct ContentView: View {
                     if !downloads.isEmpty {
                         Text("Downloads").font(.title2.bold())
                         ForEach(downloads) { episode in
-                            EpisodeRow(playback: playback, episode: episode, library: library, select: playback.select)
+                            EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                                playback.select(selected) { [library] current in
+                                    Playback.successor(of: current, in: library.saved)
+                                }
+                            }
                         }
                     }
                     if let message = library.message { Text(message).foregroundStyle(.secondary) }
@@ -246,9 +270,7 @@ struct ContentView: View {
     }
 
     private var podcasts: some View {
-        CatalogView(library: library, playback: playback, initial: nil, embedded: true) { episode in
-            playback.select(episode)
-        }
+        CatalogView(library: library, playback: playback, initial: nil, embedded: true, searching: $searching)
     }
 }
 
@@ -270,7 +292,11 @@ private struct RecentRows: View {
         let query = Query(version: library.archiveVersion, date: date, history: playback.historyVersion)
         LazyVStack(alignment: .leading, spacing: 8) {
             ForEach(rows) { episode in
-                EpisodeRow(playback: playback, episode: episode, library: library, select: playback.select)
+                EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                    playback.select(selected) { [archive = library.archive, date] current in
+                        try await archive.recent(now: date, limit: 1, after: current).first
+                    }
+                }
                 Divider()
             }
             if more {
@@ -349,13 +375,16 @@ private struct EpisodeRow: View {
         Button {
             if isActive { playback.pause() } else { select(episode) }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: isActive ? "pause.fill" : "play.fill")
-                    .font(.caption.bold())
-                    .foregroundStyle(.primary)
-                    .frame(width: 32, height: 32)
-                    .background(.teal.opacity(0.14), in: Circle())
-                    .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 10) {
+                CoverThumbnail(file: episode.coverFile, url: episode.coverURL, size: 63)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: isActive ? "pause.fill" : "play.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(3)
+                            .background(.black.opacity(0.8), in: Circle())
+                            .accessibilityHidden(true)
+                    }
                 VStack(alignment: .leading, spacing: 5) {
                     if podcastDetail, let date = episode.published {
                         Text(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en"))))
@@ -363,6 +392,8 @@ private struct EpisodeRow: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(episode.title).font(.headline).foregroundStyle(isActive ? Color.teal : Color.primary)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                     if !podcastDetail { Text(episode.show).font(.caption).foregroundStyle(.secondary) }
                 }
@@ -416,7 +447,7 @@ private struct CatalogView: View {
     let playback: Playback
     let initial: FollowedPodcast?
     var embedded = false
-    @FocusState private var searching: Bool
+    @FocusState.Binding var searching: Bool
     @State private var moreEpisodes = false
     @State private var validators = FeedValidators()
     @State private var downloadsOnly = false
@@ -429,11 +460,39 @@ private struct CatalogView: View {
     @State private var message: String?
     @State private var loading = false
     @State private var request: Task<Void, Never>?
-    let select: (Episode) -> Void
+
+    @AppStorage("catalogRegion") private var regionOverride = ""
+    private static let regions = Locale.Region.isoRegions.map(\.identifier)
+        .filter { $0.count == 2 }
+        .sorted { regionName($0).localizedStandardCompare(regionName($1)) == .orderedAscending }
+
+    private static func regionName(_ code: String) -> String {
+        Locale.current.localizedString(forRegionCode: code) ?? code
+    }
+
+    private var country: String {
+        let code = regionOverride.isEmpty ? Locale.autoupdatingCurrent.region?.identifier : regionOverride
+        return code.flatMap { Self.regions.contains($0) ? $0 : nil } ?? "US"
+    }
 
     private var searchBar: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Menu {
+                Picker("Search region", selection: Binding(get: { regionOverride }, set: { value in
+                    let previous = country
+                    regionOverride = value
+                    if previous != country && !isFeedQuery { search() }
+                })) {
+                    Text("Device region").tag("")
+                    ForEach(Self.regions, id: \.self) { code in
+                        Text(Self.regionName(code)).tag(code)
+                    }
+                }
+            } label: {
+                Text(verbatim: country).font(.subheadline.bold())
+            }
+            .accessibilityLabel("Search region")
+            .accessibilityValue(Self.regionName(country))
             TextField("Podcast name or RSS link", text: Binding(get: { query }, set: editQuery))
                 .textFieldStyle(.plain)
                 .focused($searching)
@@ -459,12 +518,6 @@ private struct CatalogView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            searchBar
-                .frame(maxWidth: 520)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
-                .background(.background)
             NavigationStack {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
@@ -482,7 +535,7 @@ private struct CatalogView: View {
                                         open(show.url, title: show.title)
                                     } label: {
                                         HStack {
-                                            Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
+                                            CoverThumbnail(file: show.episodes.first?.coverFile, url: show.episodes.first?.coverURL)
                                             Text(show.title).font(.headline)
                                             Spacer()
                                             Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -499,6 +552,7 @@ private struct CatalogView: View {
                                     if let url = show.feedUrl { open(url, title: show.collectionName) }
                                 } label: {
                                     HStack {
+                                        CoverThumbnail(file: nil, url: show.artworkUrl60)
                                         Text(show.collectionName).multilineTextAlignment(.leading)
                                         Spacer()
                                         Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -564,8 +618,18 @@ private struct CatalogView: View {
                                 .pickerStyle(.segmented)
                             }
                             if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
-                            ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
-                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
+                            let filtered = downloadsOnly && !downloads.isEmpty
+                            let displayed = filtered ? downloads : episodes
+                            ForEach(displayed) { episode in
+                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
+                                    let archivedFeed = !filtered && library.follows.contains(where: { $0.url == feedURL }) ? feedURL : nil
+                                    playback.select(selected) { [archive = library.archive] current in
+                                        if let archivedFeed {
+                                            return try await archive.episodes(for: archivedFeed, after: current, limit: 1).first
+                                        }
+                                        return Playback.successor(of: current, in: displayed)
+                                    }
+                                }
                             }
                             if moreEpisodes, !downloadsOnly, let feedURL {
                                 Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
@@ -597,13 +661,19 @@ private struct CatalogView: View {
                     }
                 }
             }
+            searchBar
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(.background)
         }
         .toolbar {
             if !embedded {
                 ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } }
             }
         }
-        .frame(minWidth: 300, minHeight: 350)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if let initial {
                 feedURL = initial.url
@@ -633,18 +703,23 @@ private struct CatalogView: View {
         feedURL = nil
     }
 
+    private var isFeedQuery: Bool {
+        guard let url = URL(string: query.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        return ["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
+    }
+
     private func search() {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return }
         searching = false
         feedTitle = nil
         feedURL = nil
-        if let url = URL(string: term), ["https", "http"].contains(url.scheme), url.host != nil {
+        if isFeedQuery, let url = URL(string: term) {
             open(url, title: "Episodes")
         } else {
             shows = []
             run {
-                let found = try await Catalog.search(term)
+                let found = try await Catalog.search(term, country: country)
                 try Task.checkCancellation()
                 shows = found
                 if found.isEmpty { message = "No podcasts found." }
@@ -743,5 +818,58 @@ private struct PlaybackBar: View {
 
     private func timestamp(_ seconds: Double) -> String {
         Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+    }
+}
+
+private actor CoverImageCache {
+    static let shared = CoverImageCache()
+    private let images = NSCache<NSString, CGImage>()
+    private var pending: [String: Task<CGImage?, Never>] = [:]
+
+    init() { images.countLimit = 96 }
+
+    func image(file: String?, url: URL?) async -> CGImage? {
+        guard let key = file ?? url.map(Catalog.coverName) else { return nil }
+        if let image = images.object(forKey: key as NSString) { return image }
+        if let task = pending[key] { return await task.value }
+        let task = Task { () -> CGImage? in
+            let local = URL.cachesDirectory.appending(path: key)
+            if !FileManager.default.fileExists(atPath: local.path) {
+                guard let url, await Catalog.thumbnail(url) != nil else { return nil }
+            }
+            guard let source = CGImageSourceCreateWithURL(local as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        pending[key] = task
+        let image = await task.value
+        pending[key] = nil
+        if let image { images.setObject(image, forKey: key as NSString) }
+        return image
+    }
+}
+
+private struct CoverThumbnail: View {
+    let file: String?
+    let url: URL?
+    var size: CGFloat = 36
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            Color.teal.opacity(0.14)
+            if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFill()
+            } else {
+                Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityHidden(true)
+        .task(id: file ?? url?.absoluteString) {
+            image = nil
+            let loaded = await CoverImageCache.shared.image(file: file, url: url)
+            if !Task.isCancelled { image = loaded }
+        }
     }
 }

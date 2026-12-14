@@ -1,5 +1,9 @@
 package nl.sandergrootendorst.lightpod.ui
 
+import android.content.SharedPreferences
+import java.util.Locale
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +77,20 @@ import nl.sandergrootendorst.lightpod.feedLink
  * De toestand van CatalogView in ContentView.swift. Hij leeft zo lang als de app, zodat een
  * zoekopdracht of podcastpagina blijft staan als je even naar een ander tabblad gaat (zoals op iOS).
  */
-class CatalogState(private val library: Library, private val scope: CoroutineScope) {
+class CatalogState(private val library: Library, private val scope: CoroutineScope, private val preferences: SharedPreferences) {
+    var regionOverride by mutableStateOf(preferences.getString("region", "").orEmpty())
+        private set
+    val country: String get() = regionOverride.ifEmpty {
+        Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
+    }
+
+    fun selectRegion(code: String) {
+        val previous = country
+        regionOverride = code
+        preferences.edit().putString("region", code).apply()
+        if (previous != country && feedLink(query.trim()) == null) search()
+    }
+
     var query by mutableStateOf("")
         private set
     var shows by mutableStateOf<List<Show>>(emptyList())
@@ -108,7 +125,7 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
         } else {
             shows = emptyList()
             run {
-                val found = Catalog.search(term)
+                val found = Catalog.search(term, country)
                 shows = found
                 if (found.isEmpty()) message = R.string.no_podcasts_found
             }
@@ -380,7 +397,30 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(LightpodIcons.Search, contentDescription = null, tint = Secondary)
+        var choosing by remember { mutableStateOf(false) }
+        TextButton(onClick = { choosing = true }) { Text(state.country, color = Mint) }
+        if (choosing) {
+            val locale = Locale.getDefault()
+            val choices = remember(locale) {
+                Locale.getISOCountries().map { it to Locale("", it).getDisplayCountry(locale) }
+                    .sortedWith(compareBy(java.text.Collator.getInstance(locale)) { it.second })
+            }
+            AlertDialog(
+                onDismissRequest = { choosing = false },
+                title = { Text("Search region") },
+                text = {
+                    LazyColumn {
+                        items(listOf("" to "Device region") + choices) { (code, name) ->
+                            TextButton(onClick = {
+                                choosing = false
+                                state.selectRegion(code)
+                            }) { Text(if (code == state.regionOverride) "✓ $name" else name) }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { choosing = false }) { Text("Close") } },
+            )
+        }
         Box(Modifier.weight(1f)) {
             if (state.query.isEmpty()) {
                 Text(stringResource(R.string.search_placeholder), color = Secondary, style = MaterialTheme.typography.bodyLarge)

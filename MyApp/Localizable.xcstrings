@@ -34,6 +34,9 @@
     "Couldn’t play episode" : {
 
     },
+    "Device region" : {
+
+    },
     "Download episode" : {
 
     },
@@ -88,16 +91,13 @@
     "Playback position" : {
 
     },
-    "Playlist" : {
+    "Playlists" : {
 
     },
     "Plays this episode." : {
 
     },
     "Podcast name or RSS link" : {
-
-    },
-    "Podcasts" : {
 
     },
     "Recent Episodes" : {
@@ -118,10 +118,16 @@
     "Search for a podcast and choose Follow to see its latest episodes." : {
 
     },
+    "Search region" : {
+
+    },
     "Show episodes" : {
 
     },
     "Show More Episodes" : {
+
+    },
+    "Shows" : {
 
     },
     "Sleep timer" : {
