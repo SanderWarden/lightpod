@@ -102,7 +102,12 @@ jobs:
           sudo apt-get -qq update
           sudo apt-get -qq install -y libpulse0 libxkbcommon-x11-0 libxcb-cursor0
           sdkmanager 'system-images;android-30;default;x86_64' 'emulator'
-          echo no | avdmanager create avd -n store -k 'system-images;android-30;default;x86_64'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/lightpod-emulator"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --device pixel_4 --path "$ANDROID_AVD_HOME/store.avd" -n store -k 'system-images;android-30;default;x86_64'
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/store.avd" > "$ANDROID_AVD_HOME/store.ini"
+          test -f "$ANDROID_AVD_HOME/store.avd/config.ini"
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd store -memory 1536 -cores 2 -partition-size 1024 -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim > /tmp/emulator.log 2>&1 &
           trap 'adb emu kill || true' EXIT
