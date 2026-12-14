@@ -44,6 +44,7 @@
     <string name="download_episode">Download episode</string>
     <string name="downloaded">Downloaded</string>
     <string name="remove_download">Remove download</string>
+    <string name="remove_from_recent">Remove from recent episodes</string>
     <string name="all_episodes">All Episodes</string>
     <string name="downloaded_count">Downloaded (%1$d)</string>
 

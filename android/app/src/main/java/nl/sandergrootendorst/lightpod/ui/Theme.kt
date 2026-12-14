@@ -16,6 +16,9 @@ val Mint = Color(0xFF00DAC3)
 /** .teal: R0 G210 B224. Voor wat er nu speelt, de tabbladen en de playlistknop. */
 val Teal = Color(0xFF00D2E0)
 
+/** .red (de knop met role: .destructive): R255 G69 B58. Voor wegvegen (sinds iOS 21645f8). */
+val Destructive = Color(0xFFFF453A)
+
 // De donkergroene kaartkleur uit ContentView.swift: Color(red: 0.045, green: 0.20, blue: 0.19).
 val CardGreen = Color(0xFF0B3330)
 

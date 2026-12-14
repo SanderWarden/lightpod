@@ -81,17 +81,21 @@ private class RecentRows {
 fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Unit) {
     val recent = remember { RecentRows() }
     val showsRecent = library.isLoaded && library.follows.isNotEmpty()
-    if (showsRecent) {
-        val version = library.archiveVersion
-        val date = library.listDate
-        val history = playback.historyVersion
-        LaunchedEffect(version, date, history) {
-            recent.pages = 1
-            recent.load(library, date, 1)
+    val version = library.archiveVersion
+    val date = library.listDate
+    val history = playback.historyVersion
+    LaunchedEffect(version, date, history, showsRecent) {
+        recent.pages = 1
+        // Volg je niets, dan is de lijst leeg (hasFollows op iOS, sinds 21645f8).
+        if (!showsRecent) {
+            recent.rows = emptyList()
+            recent.more = false
+            return@LaunchedEffect
         }
-        LaunchedEffect(recent.pages) {
-            if (recent.pages > 1) recent.load(library, date, recent.pages)
-        }
+        recent.load(library, date, 1)
+    }
+    LaunchedEffect(recent.pages) {
+        if (showsRecent && recent.pages > 1) recent.load(library, date, recent.pages)
     }
 
     // Sinds iOS 5185960: volg je niets, dan staat er een grote uitnodiging in plaats van de lijst.
@@ -142,11 +146,15 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 if (!library.isLoaded) {
                     item { Progress(stringResource(R.string.loading_library)) }
                 } else {
-                    items(recent.rows) { episode ->
+                    items(recent.rows, key = { "recent:" + it.id }) { episode ->
                         Column(Modifier.content()) {
-                            EpisodeRow(episode, playback, library, select = { selected ->
-                                playback.select(selected, library.nextRecent(library.listDate))
-                            })
+                            // Wegvegen of de prullenbak haalt hem uit deze lijst (sinds iOS 21645f8).
+                            val removeRecent = { playback.removeFromRecent(episode) }
+                            SwipeToRemove(stringResource(R.string.remove_from_recent), removeRecent) {
+                                EpisodeRow(episode, playback, library, removeRecent = removeRecent, select = { selected ->
+                                    playback.select(selected, library.nextRecent(library.listDate))
+                                })
+                            }
                             HorizontalDivider(Modifier.padding(top = 8.dp))
                         }
                     }
@@ -176,8 +184,10 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                     )
                 }
                 items(library.saved, key = { "download:" + it.id }) { episode ->
-                    Box(Modifier.content().padding(vertical = 8.dp)) {
-                        EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, library.nextDownload) })
+                    SwipeToRemove(stringResource(R.string.remove_download), { library.startRemove(episode) }, Modifier.content()) {
+                        Box(Modifier.padding(vertical = 8.dp)) {
+                            EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, library.nextDownload) })
+                        }
                     }
                 }
             }

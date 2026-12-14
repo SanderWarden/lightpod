@@ -43,6 +43,8 @@ class EpisodeArchive(private val db: Sql) {
             "CREATE INDEX IF NOT EXISTS recent_cursor ON episodes((-published),audio,feed)",
             "CREATE TABLE IF NOT EXISTS validators(feed TEXT PRIMARY KEY REFERENCES podcasts(feed) ON DELETE CASCADE, etag TEXT, modified TEXT)",
             "CREATE INDEX IF NOT EXISTS episode_page ON episodes(feed,published DESC,audio DESC)",
+            // Afleveringen die je uit Recent Episodes haalde, of die afgelopen zijn (sinds iOS 21645f8).
+            "CREATE TABLE IF NOT EXISTS hidden_recent(audio TEXT PRIMARY KEY) WITHOUT ROWID",
             "CREATE TABLE IF NOT EXISTS history(audio TEXT PRIMARY KEY, position REAL NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0)",
             "CREATE INDEX IF NOT EXISTS expires_index ON episodes(expires,audio)",
             "CREATE INDEX IF NOT EXISTS heard_index ON history(audio) WHERE heard=1",
@@ -187,6 +189,11 @@ class EpisodeArchive(private val db: Sql) {
             db.execute("UPDATE history SET heard=1 WHERE audio=? AND heard=0", listOf(url)) == 1
     }
 
+    /** Haalt een aflevering uit Recent Episodes (hideFromRecent op iOS). Geeft true als dat nieuw is. */
+    @Synchronized
+    fun hideFromRecent(url: String): Boolean =
+        db.execute("INSERT OR IGNORE INTO hidden_recent(audio) VALUES(?)", listOf(url)) == 1
+
     @Synchronized
     fun validators(): Map<String, FeedValidators> =
         db.query("SELECT feed,etag,modified FROM validators") { row ->
@@ -255,6 +262,7 @@ class EpisodeArchive(private val db: Sql) {
             SELECT episodes.payload FROM episodes
             LEFT JOIN history ON history.audio=episodes.audio
             WHERE $candidates (episodes.expires>? OR history.heard=1) $seek
+            AND NOT EXISTS (SELECT 1 FROM hidden_recent WHERE audio=episodes.audio)
             AND episodes.rowid=(SELECT e.rowid FROM episodes e WHERE e.audio=episodes.audio
                 AND (e.expires>? OR history.heard=1) ORDER BY e.published DESC,e.feed LIMIT 1)
             ORDER BY -episodes.published,episodes.audio,episodes.feed LIMIT ?
