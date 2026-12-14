@@ -101,7 +101,7 @@ class Library(
     var isLoaded by mutableStateOf(false)
         private set
 
-    /** De playlist, in de volgorde waarin je de afleveringen toevoegde. */
+    /** De playlist: nieuwe afleveringen komen achteraan, en met Edit zet je ze in een andere volgorde. */
     var playlist by mutableStateOf<List<Episode>>(emptyList())
         private set
     var playlistIDs by mutableStateOf<Set<String>>(emptySet())
@@ -380,6 +380,60 @@ class Library(
         } finally {
             changingPlaylist.remove(episode.id)
         }
+    }
+
+    private var orderWrite: Job? = null
+    private var orderRevision = 0
+
+    /**
+     * Na slepen in Edit (sinds iOS 3704d72): de nieuwe volgorde staat meteen in beeld, en wordt daarna
+     * opgeslagen, steeds na de vorige keer. Lukt opslaan niet, dan een melding, en als er intussen niet
+     * opnieuw gesleept is, weer de opgeslagen volgorde.
+     */
+    fun reorderPlaylist(ordered: List<Episode>) {
+        val ids = ordered.map { it.id }
+        if (ids == playlist.map { it.id }) return
+        playlist = ordered
+        orderRevision += 1
+        val revision = orderRevision
+        val previous = orderWrite
+        orderWrite = scope.launch {
+            previous?.join()
+            try {
+                withContext(io) { archive.orderPlaylist(ids) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = Message.PlaylistOrderNotSaved
+                if (revision == orderRevision) {
+                    val stored = try {
+                        withContext(io) { archive.playlistOrder() }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (stored != null && revision == orderRevision) {
+                        val ranks = stored.withIndex().associate { (rank, id) -> id to rank }
+                        playlist = playlist.sortedBy { ranks[it.id] ?: Int.MAX_VALUE }
+                    }
+                }
+            }
+            if (revision == orderRevision) orderWrite = null
+        }
+    }
+
+    /** Wacht tot de laatste volgorde is opgeslagen (voor de tests). */
+    internal suspend fun awaitPlaylistOrder() {
+        orderWrite?.join()
+    }
+
+    /** Vegen in de playlist: "Remove from playlist" (sinds iOS 3704d72). */
+    fun startRemoveFromPlaylist(episode: Episode): Job = scope.launch { removeFromPlaylist(episode) }
+
+    suspend fun removeFromPlaylist(episode: Episode) {
+        if (episode.id !in playlistIDs) return
+        togglePlaylist(episode)
     }
 
     suspend fun toggle(url: String, title: String, episodes: List<Episode>, validators: FeedValidators = FeedValidators()) {

@@ -23,6 +23,9 @@ sealed interface Message {
     /** "Couldn’t save your playlist." */
     data object PlaylistNotSaved : Message
 
+    /** "Couldn’t save your playlist order." (sinds iOS 3704d72) */
+    data object PlaylistOrderNotSaved : Message
+
     /** "Couldn’t save your listening history." */
     data object HistoryNotSaved : Message
 

@@ -138,7 +138,7 @@ class EpisodeArchive(private val db: Sql) {
     enum class Collection(val key: String) { Playlist("playlist"), Downloads("downloads") }
 
     /**
-     * Leest de lijsten: downloads nieuwste eerst, de playlist in de volgorde van toevoegen.
+     * Leest de lijsten: downloads nieuwste eerst, de playlist in zijn eigen volgorde (eerst die van toevoegen).
      * iOS zet hier eerst oude UserDefaults om (migratie 3); Android heeft die nooit gehad.
      */
     @Synchronized
@@ -146,6 +146,42 @@ class EpisodeArchive(private val db: Sql) {
         val downloads = decoded("SELECT payload FROM collection_items WHERE collection='downloads' ORDER BY ordinal DESC", emptyList())
         val playlist = decoded("SELECT payload FROM collection_items WHERE collection='playlist' ORDER BY ordinal", emptyList())
         return downloads to playlist
+    }
+
+    /** De audiolinks van de playlist in de opgeslagen volgorde (sinds iOS 3704d72). */
+    @Synchronized
+    fun playlistOrder(): List<String> =
+        db.query("SELECT audio FROM collection_items WHERE collection='playlist' ORDER BY ordinal") { it.text(0) }
+            .filterNotNull()
+
+    /**
+     * Zet de playlist in de gegeven volgorde (sinds iOS 3704d72). De afleveringen ruilen hun plaatsnummers:
+     * de eerste krijgt het laagste nummer dat ze samen hadden, enzovoort. Links die niet (meer) in de
+     * playlist staan, slaat hij over.
+     */
+    @Synchronized
+    fun orderPlaylist(ids: List<String>) {
+        db.transaction {
+            val requested = ids.toSet()
+            val slots = ArrayList<Long>()
+            val originals = HashMap<String, Long>()
+            for ((audio, slot) in db.query("SELECT audio,ordinal FROM collection_items WHERE collection='playlist' ORDER BY ordinal") {
+                it.text(0) to it.long(1)
+            }) {
+                if (audio == null || audio !in requested) continue
+                slots += slot
+                originals[audio] = slot
+            }
+            val existing = ids.mapNotNull { originals[it] }
+            val update = "UPDATE collection_items SET ordinal=? WHERE ordinal=? AND collection='playlist'"
+            // Het plaatsnummer is uniek over beide lijsten: eerst tijdelijk vrijmaken, dan de nieuwe plek.
+            for ((old, new) in existing.zip(slots)) {
+                if (old != new) db.execute(update, listOf((-old).toString(), old.toString()))
+            }
+            for ((old, new) in existing.zip(slots)) {
+                if (old != new) db.execute(update, listOf(new.toString(), (-old).toString()))
+            }
+        }
     }
 
     /** Zet een aflevering achteraan in een lijst. Geeft 0 als hij er al in stond. */

@@ -22,14 +22,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -38,7 +43,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,6 +60,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 // Ralfs ontwerp "Lightpod – compact redesign", A (lijst), op iOS en Android gelijk:
@@ -60,8 +68,10 @@ import kotlin.math.roundToInt
 //   speelt), met kleine tekens voor "gedownload" en "in de playlist". Wat nu speelt is mint, met balkjes;
 // - tikken speelt, of pauzeert wat nu speelt;
 // - naar links vegen toont de knoppen Playlist en Download (of Remove voor een download). In Recent
-//   Episodes staat daar ook Dismiss, dat de aflevering uit die lijst haalt (sinds iOS 21645f8).
-// TalkBack biedt dezelfde knoppen als acties op de regel aan.
+//   Episodes staat daar ook Dismiss, dat de aflevering uit die lijst haalt (sinds iOS 21645f8);
+// - in de playlist staat in plaats van Playlist de rode knop "Remove from playlist", en helemaal
+//   doorvegen haalt de aflevering er meteen uit. In Edit staat rechts een greep om te slepen (iOS 3704d72).
+// TalkBack biedt dezelfde knoppen als acties op de regel aan, en in Edit "Move up" en "Move down".
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
@@ -80,6 +90,12 @@ fun shortEpisodeDate(milliseconds: Long): String {
 private val RowDivider = Color(0xFF232325)
 private val ActionWidth = 68.dp
 
+/** Vanaf welk deel van de breedte doorvegen in de playlist de aflevering eruit haalt. */
+private const val FULL_SWIPE = 0.6f
+
+/** In Edit op de playlist: de greep (met de sleepgebaren) en de acties voor TalkBack. */
+class ReorderControls(val handle: Modifier, val moveUp: (() -> Unit)?, val moveDown: (() -> Unit)?)
+
 @Composable
 fun EpisodeRow(
     episode: Episode,
@@ -87,7 +103,9 @@ fun EpisodeRow(
     library: Library,
     select: (Episode) -> Unit,
     podcastDetail: Boolean = false,
+    inPlaylist: Boolean = false,
     removeRecent: (() -> Unit)? = null,
+    reorder: ReorderControls? = null,
 ) {
     val isActive = playback.active && playback.episode?.id == episode.id
     val isCurrent = playback.episode?.id == episode.id
@@ -96,39 +114,52 @@ fun EpisodeRow(
     val busy = episode.id in library.busy
 
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val offset = remember { Animatable(0f) }
-    val actions = if (removeRecent != null) 3 else 2
-    val reveal = with(LocalDensity.current) { (ActionWidth * actions).toPx() }
+    val actions = if (removeRecent != null && !inPlaylist) 3 else 2
+    val reveal = with(density) { (ActionWidth * actions).toPx() }
+    var width by remember { mutableIntStateOf(0) }
+    // In de playlist haalt helemaal doorvegen de aflevering eruit (allowsFullSwipe op iOS).
+    val fullSwipe = inPlaylist && width * FULL_SWIPE > reveal
+    val limit = if (fullSwipe) width.toFloat() else reveal
     fun close() = scope.launch { offset.animateTo(0f, tween(180)) }
 
     val playlistLabel = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
+    val removeFromPlaylistLabel = stringResource(R.string.remove_from_playlist)
     val downloadLabel = stringResource(if (saved) R.string.remove_download else R.string.download_episode)
     val recentLabel = stringResource(R.string.remove_from_recent)
+    val moveUpLabel = stringResource(R.string.move_up)
+    val moveDownLabel = stringResource(R.string.move_down)
     val togglePlaylist = { library.startTogglePlaylist(episode) }
     val toggleDownload = { if (saved) library.startRemove(episode) else library.startDownload(episode) }
+    fun removeFromPlaylist() = scope.launch {
+        if (width > 0) offset.animateTo(-width.toFloat(), tween(180))
+        library.startRemoveFromPlaylist(episode).join()
+        // Lukt het niet, dan komt de regel terug (met een melding).
+        if (episode.id in library.playlistIDs) offset.animateTo(0f, tween(180))
+    }
+
+    // In Edit kun je niet vegen; een open regel gaat dicht.
+    LaunchedEffect(reorder != null) { if (reorder != null) offset.snapTo(0f) }
 
     Box(
         Modifier
             .fillMaxWidth()
+            .onSizeChanged { width = it.width }
             .clipToBounds()
-            .semantics {
-                customActions = listOfNotNull(
-                    CustomAccessibilityAction(playlistLabel) { togglePlaylist(); true },
-                    CustomAccessibilityAction(downloadLabel) { if (!busy) toggleDownload(); true },
-                    removeRecent?.let { remove -> CustomAccessibilityAction(recentLabel) { remove(); true } },
-                )
-            }
     ) {
         // De knoppen achter de regel, zichtbaar na naar links vegen.
         Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
-            SwipeAction(
-                label = stringResource(R.string.playlist),
-                icon = if (added) LightpodIcons.ListCheck else LightpodIcons.ListAdd,
-                background = BarBorder,
-                content = Color.White,
-            ) {
-                togglePlaylist()
-                close()
+            if (!inPlaylist) {
+                SwipeAction(
+                    label = stringResource(R.string.playlist),
+                    icon = if (added) LightpodIcons.ListCheck else LightpodIcons.ListAdd,
+                    background = BarBorder,
+                    content = Color.White,
+                ) {
+                    togglePlaylist()
+                    close()
+                }
             }
             if (saved) {
                 SwipeAction(stringResource(R.string.remove), LightpodIcons.Trash, BarBorder, Color.White) {
@@ -141,7 +172,17 @@ fun EpisodeRow(
                     close()
                 }
             }
-            if (removeRecent != null) {
+            if (inPlaylist) {
+                // Bij doorvegen groeit de rode knop mee over de vrijgekomen ruimte.
+                val stretched = with(density) { max(ActionWidth.toPx(), -offset.value - ActionWidth.toPx()).toDp() }
+                SwipeAction(
+                    stringResource(R.string.remove_from_playlist),
+                    LightpodIcons.ListRemove,
+                    Destructive,
+                    Color.White,
+                    width = stretched,
+                ) { removeFromPlaylist() }
+            } else if (removeRecent != null) {
                 SwipeAction(stringResource(R.string.dismiss), LightpodIcons.Close, Destructive, Color.White) {
                     close()
                     removeRecent()
@@ -149,74 +190,116 @@ fun EpisodeRow(
             }
         }
         // De regel zelf.
-        Column(
+        Row(
             Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.background)
-                .pointerInput(reveal) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            scope.launch { offset.animateTo(if (offset.value < -reveal / 2) -reveal else 0f, tween(180)) }
-                        },
-                        onDragCancel = { close() },
-                    ) { change, amount ->
-                        change.consume()
-                        scope.launch { offset.snapTo((offset.value + amount).coerceIn(-reveal, 0f)) }
+                .then(
+                    if (reorder != null) Modifier
+                    else Modifier.pointerInput(reveal, limit, fullSwipe) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (fullSwipe && offset.value < -width * FULL_SWIPE) {
+                                    removeFromPlaylist()
+                                } else {
+                                    scope.launch { offset.animateTo(if (offset.value < -reveal / 2) -reveal else 0f, tween(180)) }
+                                }
+                            },
+                            onDragCancel = { close() },
+                        ) { change, amount ->
+                            change.consume()
+                            scope.launch { offset.snapTo((offset.value + amount).coerceIn(-limit, 0f)) }
+                        }
                     }
-                }
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = stringResource(if (isActive) R.string.pauses_episode else R.string.plays_episode),
-                ) {
-                    when {
-                        offset.value != 0f -> close()
-                        isActive -> playback.pause()
-                        else -> select(episode)
-                    }
-                }
-                .heightIn(min = 48.dp)
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+                ),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Hooguit twee regels, met puntjes als de titel langer is (zoals iOS sinds c73fe4c).
-            Text(
-                episode.title,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (isCurrent) Mint else Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (isCurrent) Icon(LightpodIcons.Bars, contentDescription = null, tint = Mint, modifier = Modifier.size(12.dp))
-                val parts = mutableListOf<String>()
-                if (!podcastDetail) parts += episode.show
-                val remaining = playback.remainingMinutes
-                if (isCurrent && remaining != null) parts += stringResource(R.string.minutes_remaining, remaining)
-                else episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .semantics {
+                        customActions = if (reorder != null) {
+                            listOfNotNull(
+                                reorder.moveUp?.let { up -> CustomAccessibilityAction(moveUpLabel) { up(); true } },
+                                reorder.moveDown?.let { down -> CustomAccessibilityAction(moveDownLabel) { down(); true } },
+                            )
+                        } else {
+                            listOfNotNull(
+                                if (inPlaylist) {
+                                    CustomAccessibilityAction(removeFromPlaylistLabel) { library.startRemoveFromPlaylist(episode); true }
+                                } else {
+                                    CustomAccessibilityAction(playlistLabel) { togglePlaylist(); true }
+                                },
+                                CustomAccessibilityAction(downloadLabel) { if (!busy) toggleDownload(); true },
+                                removeRecent?.takeIf { !inPlaylist }?.let { remove -> CustomAccessibilityAction(recentLabel) { remove(); true } },
+                            )
+                        }
+                    }
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(if (isActive) R.string.pauses_episode else R.string.plays_episode),
+                    ) {
+                        when {
+                            offset.value != 0f -> close()
+                            isActive -> playback.pause()
+                            else -> select(episode)
+                        }
+                    }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                // Hooguit twee regels, met puntjes als de titel langer is (zoals iOS sinds c73fe4c).
                 Text(
-                    parts.joinToString(" · "),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = MetaGray,
-                    maxLines = 1,
+                    episode.title,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isCurrent) Mint else Color.White,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = MetaGray)
-                } else if (saved) {
-                    Icon(LightpodIcons.DownloadLine, contentDescription = stringResource(R.string.downloaded), tint = Mint, modifier = Modifier.size(12.dp))
-                }
-                if (added) {
-                    Icon(
-                        LightpodIcons.ListCheck,
-                        contentDescription = stringResource(R.string.in_playlist),
-                        tint = MetaGray,
-                        modifier = Modifier.size(12.dp),
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (isCurrent) Icon(LightpodIcons.Bars, contentDescription = null, tint = Mint, modifier = Modifier.size(12.dp))
+                    val parts = mutableListOf<String>()
+                    if (!podcastDetail) parts += episode.show
+                    val remaining = playback.remainingMinutes
+                    if (isCurrent && remaining != null) parts += stringResource(R.string.minutes_remaining, remaining)
+                    else episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+                    Text(
+                        parts.joinToString(" · "),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = MetaGray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = MetaGray)
+                    } else if (saved) {
+                        Icon(LightpodIcons.DownloadLine, contentDescription = stringResource(R.string.downloaded), tint = Mint, modifier = Modifier.size(12.dp))
+                    }
+                    if (added) {
+                        Icon(
+                            LightpodIcons.ListCheck,
+                            contentDescription = stringResource(R.string.in_playlist),
+                            tint = MetaGray,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+            }
+            // In Edit: de greep om te slepen. TalkBack gebruikt "Move up" en "Move down" op de regel.
+            if (reorder != null) {
+                Box(
+                    reorder.handle
+                        .size(48.dp)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(LightpodIcons.DragHandle, contentDescription = null, tint = MetaGray, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -238,11 +321,12 @@ private fun SwipeAction(
     background: Color,
     content: Color,
     busy: Boolean = false,
+    width: Dp = ActionWidth,
     onClick: () -> Unit,
 ) {
     Column(
         Modifier
-            .width(ActionWidth)
+            .width(width)
             .fillMaxHeight()
             .background(background)
             .clickable(onClick = onClick)
@@ -253,6 +337,15 @@ private fun SwipeAction(
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = content)
         else Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = content)
+        Text(
+            label,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = content,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
     }
 }

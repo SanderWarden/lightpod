@@ -37,7 +37,7 @@ Bovenaan staan drie tabbladen: **Episodes**, **Podcasts** en **Playlist**.
 
 ### Playlist
 
-- De afleveringen staan in de volgorde waarin je ze toevoegde.
+- De afleveringen staan in de volgorde waarin je ze toevoegde. Met Edit zet je ze in een andere volgorde (sinds iOS `3704d72`).
 - Speel je vanuit de playlist, dan start na afloop automatisch de volgende aflevering.
 
 ### Elke afleveringsregel
@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `fce986f`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `1a2ad11`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -391,6 +391,12 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de accentkleur is `#63E6E2` in plaats van Apple's mint (`#00DAC3`);
   - verschillen tussen de twee: Android tekent de schuifbalk zelf (dun, met een klein bolletje), iOS houdt de gewone `Slider` in de accentkleur. Op een podcastpagina verbergt Android de kleine kop; iOS laat hem staan boven de navigatiebalk.
 - `fce986f` (Sander, op het iOS-ontwerp): de teksten groeien mee met de lettergrootte van het systeem, en het afspeelblad schuift als het met grote letters niet meer past, zodat de knoppen bereikbaar blijven. Op Android groeiden de teksten al mee (ze staan in `sp`); nieuw is dat het afspeelblad schuift. Verschil: op iOS kun je het blad ook omhoog trekken tot schermhoogte (bij de grootste letters staat het meteen zo); op Android is het blad zo hoog als de inhoud, hooguit 90% van het scherm, en schuift het daarboven.
+- `3704d72` (Sander, iOS build 16): de playlist in een andere volgorde zetten, en eruit halen met vegen:
+  - op Playlists staat vanaf twee afleveringen Edit in de kop (Done om te stoppen). In Edit heeft elke regel rechts een greep; daaraan sleep je een aflevering naar een andere plek. Bij de rand van de lijst schuift de lijst mee. Edit gaat uit op een ander tabblad of als er minder dan twee afleveringen over zijn;
+  - de nieuwe volgorde staat meteen in beeld en wordt daarna bewaard (`EpisodeArchive.orderPlaylist`, `Library.reorderPlaylist`): net als op iOS ruilen de afleveringen hun plaatsnummers, steeds na de vorige keer opslaan. Lukt opslaan niet, dan de melding "Couldn’t save your playlist order." en, als er intussen niet opnieuw gesleept is, weer de opgeslagen volgorde;
+  - naar links vegen in de playlist toont "Remove from playlist" (rood) en Download (of Remove voor een download), zonder de knop Playlist. Helemaal doorvegen haalt de aflevering meteen uit de playlist;
+  - verschil: TalkBack biedt in Edit "Move up" en "Move down" op de regel. iOS heeft dat voor VoiceOver ingebouwd; Android niet. Het bouwnummer van iOS (16) geldt niet voor Android: `versionCode` gaat pas omhoog bij een upload (PUBLICEREN.md).
+- `1a2ad11`: alleen de tekstlijst van Xcode bijgewerkt. Op Android niets te doen; de teksten stonden al in `strings.xml`.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

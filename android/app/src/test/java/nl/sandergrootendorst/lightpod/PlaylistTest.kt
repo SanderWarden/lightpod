@@ -18,6 +18,14 @@ private class BrokenCollections(private val base: JdbcSql) : Sql by base {
     }
 }
 
+/** Een database die de playlist wel kan aanvullen, maar de volgorde niet kan opslaan. */
+private class BrokenOrder(private val base: JdbcSql) : Sql by base {
+    override fun execute(sql: String, args: List<String?>): Int {
+        if (sql.startsWith("UPDATE collection_items")) throw IllegalStateException("disk full")
+        return base.execute(sql, args)
+    }
+}
+
 /** De playlist: volgorde, toevoegen/verwijderen, herstart en automatisch verder. Met verzonnen afleveringen. */
 class PlaylistTest {
     private val episodes = (1..4).map { Fixtures.episode(it, published = it * Fixtures.DAY) }
@@ -68,6 +76,43 @@ class PlaylistTest {
         assertEquals(listOf(second, third, first), archive.restoreCollections().second)
     }
 
+    @Test
+    fun archiveStoresANewOrder() {
+        val archive = EpisodeArchive(JdbcSql())
+        for (item in listOf(first, second, third, fourth)) archive.insertItem(item, EpisodeArchive.Collection.Playlist)
+        archive.orderPlaylist(listOf(third, first, fourth, second).map { it.id })
+        assertEquals(listOf(third, first, fourth, second), archive.restoreCollections().second)
+        assertEquals(listOf(third, first, fourth, second).map { it.id }, archive.playlistOrder())
+        // Wat daarna wordt toegevoegd, komt nog steeds achteraan.
+        archive.removeItem(first.id, EpisodeArchive.Collection.Playlist)
+        archive.insertItem(first, EpisodeArchive.Collection.Playlist)
+        assertEquals(listOf(third, fourth, second, first), archive.restoreCollections().second)
+    }
+
+    @Test
+    fun orderingThePlaylistLeavesTheDownloadsAlone() {
+        val archive = EpisodeArchive(JdbcSql())
+        // De plaatsnummers lopen door beide lijsten heen.
+        archive.insertItem(first, EpisodeArchive.Collection.Playlist)
+        archive.insertItem(fourth, EpisodeArchive.Collection.Downloads)
+        archive.insertItem(second, EpisodeArchive.Collection.Playlist)
+        archive.insertItem(first, EpisodeArchive.Collection.Downloads)
+        archive.insertItem(third, EpisodeArchive.Collection.Playlist)
+        archive.orderPlaylist(listOf(third, second, first).map { it.id })
+        val (downloads, playlist) = archive.restoreCollections()
+        assertEquals(listOf(third, second, first), playlist)
+        assertEquals(listOf(first, fourth), downloads)
+    }
+
+    @Test
+    fun orderingSkipsEpisodesThatAreNoLongerInThePlaylist() {
+        val archive = EpisodeArchive(JdbcSql())
+        for (item in listOf(first, second, third)) archive.insertItem(item, EpisodeArchive.Collection.Playlist)
+        archive.removeItem(second.id, EpisodeArchive.Collection.Playlist)
+        archive.orderPlaylist(listOf(third, second, fourth, first).map { it.id })
+        assertEquals(listOf(third, first), archive.restoreCollections().second)
+    }
+
     // De bibliotheek
 
     @Test
@@ -105,6 +150,69 @@ class PlaylistTest {
         assertTrue(library.playlist.isEmpty())
         assertTrue(library.playlistIDs.isEmpty())
         assertEquals(Message.PlaylistNotSaved, library.message)
+    }
+
+    @Test
+    fun aNewOrderShowsAtOnceAndSurvivesARestart() = runBlocking {
+        val file = File.createTempFile("lightpod", ".sqlite").apply { deleteOnExit() }
+        JdbcSql(file).use { sql ->
+            val before = library(EpisodeArchive(sql))
+            before.add(first, second, third)
+            before.reorderPlaylist(listOf(second, third, first))
+            assertEquals(listOf(second, third, first), before.playlist)
+            before.reorderPlaylist(listOf(third, second, first))
+            before.awaitPlaylistOrder()
+            assertNull(before.message)
+        }
+        JdbcSql(file).use { sql ->
+            assertEquals(listOf(third, second, first), library(EpisodeArchive(sql)).playlist)
+        }
+    }
+
+    @Test
+    fun aFailedOrderGoesBackToTheStoredOrderWithAMessage() = runBlocking {
+        val library = library(EpisodeArchive(BrokenOrder(JdbcSql())))
+        library.add(first, second, third)
+        library.reorderPlaylist(listOf(third, first, second))
+        library.awaitPlaylistOrder()
+        assertEquals(Message.PlaylistOrderNotSaved, library.message)
+        assertEquals(listOf(first, second, third), library.playlist)
+    }
+
+    @Test
+    fun theSameOrderIsNotSavedAgain() = runBlocking {
+        val library = library(EpisodeArchive(BrokenOrder(JdbcSql())))
+        library.add(first, second)
+        library.reorderPlaylist(listOf(first, second))
+        library.awaitPlaylistOrder()
+        assertNull(library.message)
+    }
+
+    @Test
+    fun removeFromPlaylistOnlyRemoves() = runBlocking {
+        val library = library()
+        library.add(first, second)
+        library.removeFromPlaylist(first)
+        assertEquals(listOf(second), library.playlist)
+        // Nog een keer: hij komt er niet weer in.
+        library.removeFromPlaylist(first)
+        assertEquals(listOf(second), library.playlist)
+        assertEquals(listOf(second), library.archive.restoreCollections().second)
+    }
+
+    @Test
+    fun theNextEpisodeFollowsTheNewOrder() = runBlocking {
+        val library = library()
+        library.add(first, second, third)
+        library.reorderPlaylist(listOf(first, third, second))
+        library.awaitPlaylistOrder()
+        val playback = playback(library.archive)
+        playback.playFromPlaylist(first, library)
+        playback.awaitHistory()
+        player.sound()
+        playback.finish()
+        assertEquals(third, playback.episode)
+        player.sound()
     }
 
     // Afspelen vanuit de playlist
