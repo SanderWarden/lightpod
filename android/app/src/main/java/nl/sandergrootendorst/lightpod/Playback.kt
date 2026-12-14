@@ -14,6 +14,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
 import kotlin.math.ceil
 
 // Tegenhanger van Playback.swift: wat er speelt, en de keuzes daaromheen.
@@ -66,6 +70,12 @@ interface AudioPlayer {
         /** Afspelen lukt niet (status .failed of failedToPlayToEndTime). */
         fun onFailed()
 
+        /**
+         * Na het begin van het afspelen komt de audio niet op tijd binnen (playbackStalledNotification op iOS):
+         * de speler wacht op de verbinding.
+         */
+        fun onStalled() {}
+
         /** Het systeem pauzeerde: koptelefoon eruit, of een andere app nam het geluid over. */
         fun onSystemPause()
 
@@ -85,7 +95,8 @@ interface AudioPlayer {
  * (OSSignposter op iOS). Kost niets als er niet gemeten wordt; gaat nergens heen.
  */
 interface StartupTrace {
-    fun begin()
+    /** [media] is "download" of "stream" (het veld Source op iOS, sinds 50d7d2f). */
+    fun begin(media: String)
     fun end(outcome: String)
 }
 
@@ -98,21 +109,63 @@ sealed interface SleepTimer {
     data object EpisodeEnd : SleepTimer
 }
 
-/** Zoekt de aflevering na de gegeven aflevering, of null als er niets meer komt (NextEpisode op iOS). */
-typealias NextEpisode = suspend (Episode) -> Episode?
-
 /** De aflevering na [current] in [episodes], of null als hij de laatste is of er niet in staat (Playback.successor op iOS). */
 fun successor(current: Episode, episodes: List<Episode>): Episode? {
     val index = episodes.indexOfFirst { it.id == current.id }
     return if (index >= 0) episodes.getOrNull(index + 1) else null
 }
 
-/** Na afloop de volgende uit een vaste lijst [episodes] (zoals de afleveringen op een podcastpagina). */
-fun nextIn(episodes: List<Episode>): NextEpisode = { current -> successor(current, episodes) }
+/**
+ * De lijst waaruit je een aflevering koos (Playback.Source op iOS, sinds 50d7d2f). Na afloop komt de
+ * volgende uit dezelfde lijst, ook na een herstart van de app: de lijst wordt met de aflevering bewaard.
+ */
+sealed interface PlaybackSource {
+    /** Recent Episodes: de volgende uit het archief. */
+    data object Recent : PlaybackSource
 
-/** Waar de laatst gekozen aflevering bewaard wordt (UserDefaults "episode" op iOS). */
+    data object Playlist : PlaybackSource
+
+    /** Alle downloads, onder Episodes. */
+    data object Downloads : PlaybackSource
+
+    /** Een gevolgde podcast: de volgende (oudere) aflevering van die feed uit het archief. */
+    data class Feed(val url: String) : PlaybackSource
+
+    /** Een podcastpagina met alleen de downloads ("Downloaded (n)"). */
+    data class DownloadedShow(val feed: String?, val name: String) : PlaybackSource
+
+    /** Een podcast die je niet volgt: de getoonde afleveringen, bewaard in een eigen bestand. */
+    data class Preview(val token: String) : PlaybackSource
+
+    fun toJson(): JSONObject = when (this) {
+        Recent -> JSONObject().put("kind", "recent")
+        Playlist -> JSONObject().put("kind", "playlist")
+        Downloads -> JSONObject().put("kind", "downloads")
+        is Feed -> JSONObject().put("kind", "feed").put("url", url)
+        is DownloadedShow -> JSONObject().put("kind", "downloadedShow").put("feed", feed ?: JSONObject.NULL).put("name", name)
+        is Preview -> JSONObject().put("kind", "preview").put("token", token)
+    }
+
+    companion object {
+        fun fromJson(json: JSONObject): PlaybackSource = when (val kind = json.getString("kind")) {
+            "recent" -> Recent
+            "playlist" -> Playlist
+            "downloads" -> Downloads
+            "feed" -> Feed(json.getString("url"))
+            "downloadedShow" -> DownloadedShow(if (json.isNull("feed")) null else json.getString("feed"), json.getString("name"))
+            "preview" -> Preview(json.getString("token"))
+            else -> throw IllegalArgumentException("unknown source $kind")
+        }
+    }
+}
+
+/** Waar de laatst gekozen aflevering bewaard wordt (UserDefaults op iOS). */
 interface PlaybackSettings {
+    /** Alleen de aflevering, zoals vóór iOS build 17 (UserDefaults "episode"). */
     var episode: String?
+
+    /** De aflevering met de lijst waaruit hij kwam (UserDefaults "playbackSession", sinds iOS 50d7d2f). */
+    var session: String?
 }
 
 class Playback(
@@ -125,6 +178,10 @@ class Playback(
     private val trace: StartupTrace? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val downloads: Downloads? = null,
+    /** De map voor de lijsten van niet-gevolgde podcasts ("show-queue-…", Application Support op iOS). */
+    private val queues: File? = null,
+    /** Zo lang mag een stream na het begin haperen voordat Retry verschijnt (8 seconden op iOS). */
+    private val stallTimeoutMs: Long = 8_000,
 ) : AudioPlayer.Listener {
 
     var sleepTimer by mutableStateOf<SleepTimer?>(null)
@@ -207,10 +264,16 @@ class Playback(
     private var ticker: Job? = null
 
     /**
-     * Wat er na afloop komt (nextEpisode op iOS, sinds b6ced42): elke lijst geeft bij het kiezen mee
-     * hoe je de aflevering erna vindt, zodat het afspelen in die lijst doorgaat.
+     * De lijst waaruit je koos (source op iOS, sinds 50d7d2f; daarvoor nextEpisode, sinds b6ced42):
+     * na afloop gaat het afspelen in die lijst door. Zonder lijst stopt het na deze aflevering.
      */
-    private var nextEpisode: NextEpisode? = null
+    private var source: PlaybackSource? = null
+    private var library: Library? = null
+
+    /** De afleveringen van een niet-gevolgde podcast, als je daaruit koos. */
+    private var preview: List<Episode> = emptyList()
+    private var queueWrites: Job? = null
+    private var stallJob: Job? = null
     private var advanceJob: Job? = null
 
     /**
@@ -229,7 +292,7 @@ class Playback(
      * Er speelt een aflevering die na afloop door kan gaan in zijn lijst. Of er echt een volgende is,
      * blijkt pas aan het eind; is er geen, dan laat [advancing] de melding meteen weer los.
      */
-    val continuesAfterEnd: Boolean get() = active && sleepTimer != SleepTimer.EpisodeEnd && nextEpisode != null
+    val continuesAfterEnd: Boolean get() = active && sleepTimer != SleepTimer.EpisodeEnd && source != null
 
     init {
         episode = settings.episode?.let {
@@ -239,18 +302,114 @@ class Playback(
                 null
             }
         }
+        // Sinds iOS 50d7d2f: de aflevering met de lijst waaruit hij kwam.
+        settings.session?.let { text ->
+            try {
+                val json = JSONObject(text)
+                val restored = Episode.fromJson(json.getJSONObject("episode").toString())
+                val from = PlaybackSource.fromJson(json.getJSONObject("source"))
+                episode = restored
+                source = from
+            } catch (_: Exception) {
+            }
+        }
         player.listener = this
         restoreOffset()
     }
 
-    /** Spelen vanuit de playlist: na afloop start automatisch de volgende aflevering uit de playlist. */
-    fun playFromPlaylist(next: Episode, library: Library) = select(next) { current -> successor(current, library.playlist) }
+    /** De bibliotheek, voor de playlist en de downloads als lijst om in door te gaan (attach op iOS). */
+    fun attach(library: Library) {
+        this.library = library
+    }
 
-    /** Kiest [next]; na afloop speelt de aflevering die [nextEpisode] geeft. Zonder [nextEpisode] stopt het daar. */
-    fun select(next: Episode, nextEpisode: NextEpisode? = null) = choose(next, nextEpisode)
+    /** Kiest [next] uit [from]; na afloop volgt de volgende uit die lijst. Zonder lijst stopt het daar. */
+    fun select(next: Episode, from: PlaybackSource? = null) = choose(next, from)
 
-    private fun choose(next: Episode, nextEpisode: NextEpisode?, handover: Boolean = false) {
-        this.nextEpisode = nextEpisode
+    /**
+     * Kiezen op de pagina van een podcast die je niet volgt (selectPreview op iOS): de getoonde
+     * afleveringen worden in een eigen bestand bewaard, zodat het ook na een herstart doorgaat.
+     */
+    fun selectPreview(next: Episode, episodes: List<Episode>) {
+        val token = UUID.randomUUID().toString()
+        preview = episodes
+        queueFile(token)?.let { file ->
+            val text = JSONArray().apply { episodes.forEach { put(JSONObject(it.toJson())) } }.toString()
+            enqueueQueue(Message.ShowQueueNotSaved) {
+                val temporary = File(file.path + ".tmp")
+                temporary.writeText(text)
+                if (!temporary.renameTo(file)) {
+                    temporary.delete()
+                    throw IllegalStateException("couldn't store the show queue")
+                }
+            }
+        }
+        choose(next, PlaybackSource.Preview(token))
+    }
+
+    private fun queueFile(token: String): File? = queues?.let { File(it, "show-queue-$token") }
+
+    /** Schrijft of verwijdert de bestanden met lijsten één voor één, buiten de hoofdthread. */
+    private fun enqueueQueue(failure: Message?, work: () -> Unit) {
+        val previous = queueWrites
+        queueWrites = scope.launch {
+            previous?.join()
+            try {
+                withContext(io) { work() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (failure != null) message = failure
+            }
+        }
+    }
+
+    /** Wacht tot de bestanden met lijsten geschreven zijn (voor de tests). */
+    internal suspend fun awaitQueue() {
+        queueWrites?.join()
+    }
+
+    /** De aflevering na [current] in de lijst [from] (successor(after:from:) op iOS). */
+    private suspend fun nextAfter(current: Episode, from: PlaybackSource): Episode? {
+        val library = library ?: return null
+        return when (from) {
+            PlaybackSource.Playlist -> successor(current, library.playlist)
+            PlaybackSource.Downloads -> successor(current, library.saved)
+            is PlaybackSource.DownloadedShow -> successor(current, library.downloads(from.feed, from.name, listOf(current)))
+            PlaybackSource.Recent -> withContext(io) { archive.recent(now = clock(), limit = 1, after = current).firstOrNull() }
+            is PlaybackSource.Feed -> withContext(io) { archive.episodes(from.url, after = current, limit = 1).firstOrNull() }
+            is PlaybackSource.Preview -> {
+                if (preview.isEmpty()) {
+                    val file = queueFile(from.token) ?: return null
+                    queueWrites?.join()
+                    val text = withContext(io) { file.readText() }
+                    val array = JSONArray(text)
+                    preview = (0 until array.length()).map { Episode.fromJson(array.getJSONObject(it).toString()) }
+                }
+                successor(current, preview)
+            }
+        }
+    }
+
+    private fun choose(next: Episode, from: PlaybackSource?, handover: Boolean = false) {
+        val old = source
+        if (from != old || next.id != episode?.id) {
+            if (from != null) {
+                // Zoals iOS: de aflevering met zijn lijst samen bewaren, en de losse aflevering weg.
+                settings.session = JSONObject()
+                    .put("episode", JSONObject(next.toJson()))
+                    .put("source", from.toJson())
+                    .toString()
+                settings.episode = null
+            } else {
+                settings.session = null
+                settings.episode = next.toJson()
+            }
+        }
+        source = from
+        if (old is PlaybackSource.Preview && old != from) {
+            queueFile(old.token)?.let { file -> enqueueQueue(null) { file.delete() } }
+            if (from !is PlaybackSource.Preview) preview = emptyList()
+        }
         advancing = handover
         if (next.id != episode?.id) {
             if (sleepTimer == SleepTimer.EpisodeEnd) cancelSleepTimer()
@@ -258,7 +417,6 @@ class Playback(
             unload()
             episode = next
             restoreOffset()
-            settings.episode = next.toJson()
             save()
         }
         play()
@@ -266,6 +424,7 @@ class Playback(
 
     override fun onPlaying() {
         val episode = episode ?: return
+        stopStallWatch()
         endStartupTrace("playing")
         advancing = false
         finishStartup()
@@ -276,19 +435,19 @@ class Playback(
         // Een afgelopen aflevering verdwijnt uit Recent Episodes (sinds iOS 21645f8).
         episode?.let(::removeFromRecent)
         val stopHere = sleepTimer == SleepTimer.EpisodeEnd
-        val nextEpisode = if (stopHere) null else nextEpisode
+        val from = if (stopHere) null else source
         val current = episode
-        advancing = nextEpisode != null && current != null
+        advancing = from != null && current != null
         halt()
         seek(0)
         unload()
         if (stopHere) cancelSleepTimer()
-        if (nextEpisode == null || current == null) return
+        if (from == null || current == null) return
         // De volgende opzoeken kan even duren (in het archief); pauze of afspelen breekt het af, zoals op iOS.
         // Meteen beginnen: staat de volgende al in een lijst in het geheugen, dan start hij zonder omweg.
         advanceJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val next = try {
-                nextEpisode(current)
+                nextAfter(current, from)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -302,11 +461,29 @@ class Playback(
                 advancing = false
                 return@launch
             }
-            choose(next, nextEpisode, handover = true)
+            choose(next, from, handover = true)
         }
     }
 
     override fun onFailed() = fail()
+
+    /**
+     * Een stream hapert na het begin (sinds iOS 50d7d2f): komt er binnen 8 seconden geen geluid,
+     * dan geeft het afspelen het op en verschijnt Retry. Geluid, pauze of een andere keuze stopt het wachten.
+     */
+    override fun onStalled() {
+        if (!active || stallJob != null) return
+        stallJob = scope.launch {
+            delay(stallTimeoutMs)
+            stallJob = null
+            if (active && player.loaded && !player.playing) fail()
+        }
+    }
+
+    private fun stopStallWatch() {
+        stallJob?.cancel()
+        stallJob = null
+    }
 
     override fun onSystemPause() {
         if (active) pause()
@@ -408,7 +585,8 @@ class Playback(
         (sleepTimer as? SleepTimer.Deadline)?.let { if (clock() >= it.at) cancelSleepTimer() }
         playbackFailed = false
         trace?.let {
-            it.begin()
+            val local = downloads?.location(episode.url)?.exists() == true
+            it.begin(if (local) "download" else "stream")
             tracing = true
         }
         active = true
@@ -459,6 +637,7 @@ class Playback(
 
     /** Pauzeren zonder de overstap naar de volgende uit de playlist af te breken. */
     private fun halt() {
+        stopStallWatch()
         endStartupTrace("cancelled")
         val cancellingStart = startup != null
         finishStartup()

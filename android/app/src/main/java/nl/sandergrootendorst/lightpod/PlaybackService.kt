@@ -78,6 +78,9 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
 
     private var checkpoint: PlayerMessage? = null
 
+    /** Deze aflevering heeft al geklonken: wachten op de verbinding is dan haperen, geen opstarten. */
+    private var played = false
+
     override fun checkpointAt(ms: Long?) {
         checkpoint?.cancel()
         checkpoint = null
@@ -95,6 +98,7 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
         exo.setWakeMode(if (uri.startsWith("file:")) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
         val metadata = MediaMetadata.Builder().setTitle(episode.title).setArtist(episode.show).build()
         val item = MediaItem.Builder().setMediaId(episode.id).setUri(uri).setMediaMetadata(metadata).build()
+        played = false
         exo.setMediaItem(item, startMs)
         exo.prepare()
     }
@@ -118,10 +122,15 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
     override fun advancingChanged() = sessionPlayer.refresh()
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) listener?.onPlaying()
+        if (isPlaying) {
+            played = true
+            listener?.onPlaying()
+        }
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
+        // Na het begin weer wachten op audio terwijl hij moet spelen: de stream hapert (sinds iOS 50d7d2f).
+        if (playbackState == Player.STATE_BUFFERING && exo.playWhenReady && played) listener?.onStalled()
         if (playbackState == Player.STATE_READY) listener?.onDurationChanged()
         if (playbackState == Player.STATE_ENDED) listener?.onEnded()
     }

@@ -19,4 +19,5 @@ fun Message.text(): String = when (this) {
     Message.PositionNotRestored -> stringResource(R.string.position_not_restored)
     Message.PlayFailed -> stringResource(R.string.play_failed)
     Message.NextEpisodeFailed -> stringResource(R.string.next_episode_failed)
+    Message.ShowQueueNotSaved -> stringResource(R.string.show_queue_not_saved)
 }

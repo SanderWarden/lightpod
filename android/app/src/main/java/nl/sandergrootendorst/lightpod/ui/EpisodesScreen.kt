@@ -45,6 +45,7 @@ import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Message
 import nl.sandergrootendorst.lightpod.Playback
+import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.description
 import androidx.compose.ui.graphics.Color
@@ -129,7 +130,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                         Box(Modifier.content()) {
                             // Dismiss achter de regel haalt hem uit deze lijst (sinds iOS 21645f8).
                             EpisodeRow(episode, playback, library, removeRecent = { playback.removeFromRecent(episode) }, select = { selected ->
-                                playback.select(selected, library.nextRecent(library.listDate))
+                                playback.select(selected, PlaybackSource.Recent)
                             })
                         }
                     }
@@ -165,7 +166,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 }
                 items(library.saved, key = { "download:" + it.id }) { episode ->
                     Box(Modifier.content()) {
-                        EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, library.nextDownload) })
+                        EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, PlaybackSource.Downloads) })
                     }
                 }
             }

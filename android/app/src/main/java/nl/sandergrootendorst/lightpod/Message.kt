@@ -37,4 +37,7 @@ sealed interface Message {
 
     /** "Couldn’t load the next episode." (sinds iOS b6ced42) */
     data object NextEpisodeFailed : Message
+
+    /** "Couldn’t save the show queue." (sinds iOS 50d7d2f) */
+    data object ShowQueueNotSaved : Message
 }

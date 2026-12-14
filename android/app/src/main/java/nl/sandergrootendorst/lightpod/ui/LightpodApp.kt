@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
+import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -169,7 +170,7 @@ fun LightpodApp(library: Library, playback: Playback) {
                             destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback)
                             // Vanuit de playlist kiezen: na afloop volgt de volgende.
                             else -> PlaylistScreen(library, playback, editing = playlistEditing && canEditPlaylist) { episode ->
-                                playback.playFromPlaylist(episode, library)
+                                playback.select(episode, PlaybackSource.Playlist)
                             }
                         }
                     }

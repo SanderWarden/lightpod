@@ -256,7 +256,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 - De teksten staan in `strings.xml`, in het Engels en met dezelfde zinnen als iOS, zodat vertalen later makkelijk is.
 - Toegankelijkheid: dezelfde knoplabels als op iOS (voor TalkBack) en knoppen van minstens 48 dp.
 - Uitgewerkt (december 2026):
-  - Het tabblad Playlist (`ui/PlaylistScreen.kt`): de afleveringen in de volgorde van toevoegen, en de lege staat. (Na kiezen ging de app eerst naar Episodes; sinds iOS `a1a3bff` blijf je op het tabblad.) Kies je daar een aflevering, dan start na afloop de volgende uit de playlist zoals die op dat moment is (`Playback.playFromPlaylist`). Is het de laatste, of haalde je hem intussen uit de playlist, dan stopt het afspelen.
+  - Het tabblad Playlist (`ui/PlaylistScreen.kt`): de afleveringen in de volgorde van toevoegen, en de lege staat. (Na kiezen ging de app eerst naar Episodes; sinds iOS `a1a3bff` blijf je op het tabblad.) Kies je daar een aflevering, dan start na afloop de volgende uit de playlist zoals die op dat moment is (`Playback.select` met `PlaybackSource.Playlist`, sinds iOS `50d7d2f`; daarvoor `Playback.playFromPlaylist`). Is het de laatste, of haalde je hem intussen uit de playlist, dan stopt het afspelen.
   - Elke afleveringsregel heeft de knop + / ✓ (op het Playlist-tabblad –), met de labels "Add to playlist" en "Remove from playlist". De playlist staat in `collection_items`, net als op iOS, en blijft na een herstart bewaard.
   - Is de titel naast de knoppen smaller dan 186 punten (meegeschaald met de lettergrootte), dan schuiven de knoppen onder de titel, rechts uitgelijnd. Zo werkt `ViewThatFits` op iOS ook.
   - Alle teksten staan in `strings.xml`, ook de meldingen van `Library` en `Playback`. Die geven nu een melding-type door (`Message.kt`), en het scherm zoekt de zin op.
@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `1a2ad11`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `7ff6539`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -374,7 +374,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - bovenaan staat de naam van het tabblad als grote titel, en de tabbladen heten Episodes, Shows en Playlists;
   - het zoekveld staat vast onderaan in plaats van bovenaan;
   - de teksten van de landkeuze staan nu ook in `strings.xml`.
-- `b6ced42` (in dezelfde PR): na afloop speelt de volgende aflevering uit de lijst waaruit je koos: Recent Episodes, een podcastpagina, Downloads of de playlist (`Playback.select` met een `NextEpisode`). Bij een gevolgde podcast komt de volgende uit het archief, ook voorbij de getoonde afleveringen. Lukt het opzoeken niet, dan staat er "Couldn’t load the next episode.".
+- `b6ced42` (in dezelfde PR): na afloop speelt de volgende aflevering uit de lijst waaruit je koos: Recent Episodes, een podcastpagina, Downloads of de playlist (`Playback.select` met een `NextEpisode`; sinds `50d7d2f` met een `PlaybackSource`). Bij een gevolgde podcast komt de volgende uit het archief, ook voorbij de getoonde afleveringen. Lukt het opzoeken niet, dan staat er "Couldn’t load the next episode.".
 - `c73fe4c` (in dezelfde PR): het hoesje in de regels is 63 punten en staat bovenaan naast de titel, die hooguit twee regels krijgt. Veeg je met het toetsenbord open duidelijk naar beneden, of wissel je van tabblad, dan gaat het toetsenbord dicht.
 - `21645f8` is nagebouwd in een eigen PR:
   - een afgelopen aflevering verdwijnt uit Recent Episodes (`Playback.removeFromRecent`, tabel `hidden_recent`); op de podcastpagina blijft hij staan;
@@ -397,6 +397,14 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - naar links vegen in de playlist toont "Remove from playlist" (rood) en Download (of Remove voor een download), zonder de knop Playlist. Helemaal doorvegen haalt de aflevering meteen uit de playlist;
   - verschil: TalkBack biedt in Edit "Move up" en "Move down" op de regel. iOS heeft dat voor VoiceOver ingebouwd; Android niet. Het bouwnummer van iOS (16) geldt niet voor Android: `versionCode` gaat pas omhoog bij een upload (PUBLICEREN.md).
 - `1a2ad11`: alleen de tekstlijst van Xcode bijgewerkt. Op Android niets te doen; de teksten stonden al in `strings.xml`.
+- `50d7d2f` (Sander, iOS build 17): doorspelen na een herstart, en Retry bij een haperende stream:
+  - elke lijst geeft bij het kiezen zijn naam mee (`PlaybackSource`: Recent, Playlist, Downloads, een gevolgde podcast, de downloads van één podcast, of een niet-gevolgde podcast). De aflevering wordt samen met die lijst bewaard (SharedPreferences `playbackSession`, zoals UserDefaults op iOS); de oude losse aflevering (`episode`) wordt nog gelezen. Na een herstart gaat het afspelen na afloop dus verder in dezelfde lijst. Daarvoor krijgt `Playback` de bibliotheek (`attach`);
+  - een niet-gevolgde podcast: de getoonde afleveringen gaan in een eigen bestand (`show-queue-…` in de opslag van de app), dat weer verdwijnt als je uit een andere lijst kiest. Lukt bewaren niet, dan de melding "Couldn’t save the show queue.";
+  - Recent Episodes zoekt de volgende nu vanaf het moment van zoeken, niet meer vanaf het moment dat de lijst getoond werd (zoals iOS);
+  - hapert een stream na het begin (de speler wacht weer op audio terwijl hij moet spelen), en komt er binnen 8 seconden geen geluid, dan stopt het afspelen met "Couldn’t play episode" en Retry. Retry gaat verder op de plek waar het haperde. Verschil: Media3 kent geen aparte melding voor haperen zoals iOS; Android telt elk wachten op audio na het eerste geluid, dus ook na schuiven tijdens het spelen. Dat wachten duurt normaal veel korter dan 8 seconden;
+  - de tijdmeting "Play to player start" zegt nu of de aflevering van het toestel of als stream speelt (Source op iOS);
+  - `PLAYBACK-MEASUREMENTS.md` is van iOS; het iOS-bouwnummer (17) geldt niet voor Android.
+- `7ff6539`: alleen meetresultaten van iOS in `PLAYBACK-MEASUREMENTS.md`. Op Android niets te doen.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

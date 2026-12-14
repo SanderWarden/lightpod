@@ -1,38 +1,68 @@
 package nl.sandergrootendorst.lightpod
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import nl.sandergrootendorst.lightpod.Fixtures.DAY
 import nl.sandergrootendorst.lightpod.Fixtures.FEED
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.CountDownLatch
+
+/** Een database die de volgende aflevering van een feed niet kan lezen, of daar op wacht. */
+private class SlowFeed(private val base: JdbcSql) : Sql by base {
+    @Volatile var broken = false
+    @Volatile var gate: CountDownLatch? = null
+
+    override fun <T> query(sql: String, args: List<String>, read: (SqlRow) -> T): List<T> {
+        if (sql.startsWith("SELECT payload FROM episodes WHERE feed=?")) {
+            if (broken) throw IllegalStateException("database closed")
+            gate?.await()
+        }
+        return base.query(sql, args, read)
+    }
+}
 
 /**
- * Na afloop verder in de lijst waaruit je koos (iOS b6ced42): Recent Episodes, een podcastpagina,
- * Downloads of de playlist. Met verzonnen afleveringen.
+ * Na afloop verder in de lijst waaruit je koos (iOS b6ced42), ook na een herstart (iOS 50d7d2f):
+ * Recent Episodes, een podcastpagina, Downloads of de playlist. Met verzonnen afleveringen.
  */
 class ContinuePlaybackTest {
+    @get:Rule val folder = TemporaryFolder()
+
     private val now = System.currentTimeMillis()
     private val newest = Fixtures.episode(1, published = now - DAY)
     private val middle = Fixtures.episode(2, published = now - 2 * DAY)
     private val oldest = Fixtures.episode(3, published = now - 3 * DAY)
     private val player = FakePlayer()
+    private val settings = MemorySettings()
 
-    private fun library(): Library {
-        val library = Library(EpisodeArchive(JdbcSql()), CoroutineScope(Dispatchers.Unconfined), Fixtures.downloads(), io = Dispatchers.Default)
+    private fun library(archive: EpisodeArchive = EpisodeArchive(JdbcSql())): Library {
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), Fixtures.downloads(), io = Dispatchers.Default)
         runBlocking { library.loadIfNeeded() }
         return library
     }
 
-    private fun CoroutineScope.playback(archive: EpisodeArchive) =
-        Playback(archive, player, MemorySettings(), this, startingDelayMs = 50)
+    /** Een Playback zoals bij het starten van de app: met de bewaarde instellingen en de bibliotheek erbij. */
+    private fun CoroutineScope.playback(library: Library, queues: File? = null) =
+        Playback(library.archive, player, settings, this, startingDelayMs = 50, queues = queues).also { it.attach(library) }
 
     // Afleveringen uit het archief hebben een firstSeen erbij; vergelijk daarom op de audiolink.
+
+    /** Kiest een aflevering en laat hem klinken. */
+    private suspend fun Playback.start(episode: Episode, from: PlaybackSource?) {
+        select(episode, from)
+        awaitHistory()
+        player.sound()
+    }
 
     /** De aflevering is afgelopen: wacht tot de volgende is opgezocht en zijn plek geladen. */
     private suspend fun Playback.finish() {
@@ -53,11 +83,9 @@ class ContinuePlaybackTest {
     fun recentEpisodesGoOnWithTheNextOlderOne() = runBlocking {
         val library = library()
         library.archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(oldest, newest, middle)))
-        val playback = playback(library.archive)
+        val playback = playback(library)
 
-        playback.select(newest, library.nextRecent(now))
-        playback.awaitHistory()
-        player.sound()
+        playback.start(newest, PlaybackSource.Recent)
         playback.finish()
         assertEquals(middle.url, playback.episode?.url)
         assertTrue(playback.active)
@@ -75,22 +103,19 @@ class ContinuePlaybackTest {
     fun aFollowedPodcastGoesOnPastTheShownEpisodes() = runBlocking {
         val library = library()
         library.archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(newest, middle, oldest)))
-        val playback = playback(library.archive)
+        val playback = playback(library)
 
         // Op de pagina staat alleen de nieuwste; het archief weet wat erna komt.
-        playback.select(newest, library.nextInFeed(FEED))
-        playback.awaitHistory()
-        player.sound()
+        playback.start(newest, PlaybackSource.Feed(FEED))
         playback.finish()
         assertEquals(middle.url, playback.episode?.url)
         assertTrue(playback.active)
     }
 
     @Test
-    fun aFixedListStopsAfterItsLastEpisode() = runBlocking {
-        val library = library()
-        val playback = playback(library.archive)
-        playback.select(newest, nextIn(listOf(newest, middle)))
+    fun anUnfollowedPodcastStopsAfterItsLastShownEpisode() = runBlocking {
+        val playback = playback(library())
+        playback.selectPreview(newest, listOf(newest, middle))
         playback.awaitHistory()
         player.sound()
         playback.finish()
@@ -104,13 +129,14 @@ class ContinuePlaybackTest {
 
     @Test
     fun aFailedLookupStopsWithAMessage() = runBlocking {
-        val library = library()
-        val playback = playback(library.archive)
-        playback.select(newest) { throw IllegalStateException("database closed") }
-        playback.awaitHistory()
-        player.sound()
+        val sql = SlowFeed(JdbcSql())
+        val library = library(EpisodeArchive(sql))
+        library.archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(newest, middle)))
+        val playback = playback(library)
+        playback.start(newest, PlaybackSource.Feed(FEED))
+        sql.broken = true
         playback.finish()
-        assertEquals(newest, playback.episode)
+        assertEquals(newest.url, playback.episode?.url)
         assertFalse(playback.active)
         assertFalse(playback.advancing)
         assertEquals(Message.NextEpisodeFailed, playback.message)
@@ -118,32 +144,130 @@ class ContinuePlaybackTest {
 
     @Test
     fun pausingDuringTheLookupKeepsTheEndedEpisode() = runBlocking {
-        val library = library()
-        val playback = playback(library.archive)
-        val answer = CompletableDeferred<Episode?>()
-        playback.select(newest) { answer.await() }
-        playback.awaitHistory()
-        player.sound()
+        val sql = SlowFeed(JdbcSql())
+        val library = library(EpisodeArchive(sql))
+        library.archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(newest, middle)))
+        val playback = playback(library)
+        playback.start(newest, PlaybackSource.Feed(FEED))
+        val gate = CountDownLatch(1)
+        sql.gate = gate
         player.listener?.onEnded()
         assertTrue("de melding blijft staan zolang de volgende wordt opgezocht", playback.advancing)
         playback.pause()
-        answer.complete(middle)
+        gate.countDown()
         playback.awaitAdvance()
-        assertEquals(newest, playback.episode)
+        playback.awaitHistory()
+        assertEquals(newest.url, playback.episode?.url)
         assertFalse(playback.active)
         assertFalse(playback.advancing)
     }
 
     @Test
     fun aDownloadWithoutOtherDownloadsStops() = runBlocking {
-        val library = library()
-        val playback = playback(library.archive)
+        val playback = playback(library())
         // Zonder downloads is er na de eerste niets meer.
-        playback.select(newest, library.nextDownload)
-        playback.awaitHistory()
-        player.sound()
+        playback.start(newest, PlaybackSource.Downloads)
         playback.finish()
         assertFalse(playback.active)
         assertEquals(newest, playback.episode)
+    }
+
+    // Na een herstart (sinds iOS 50d7d2f)
+
+    @Test
+    fun thePlaylistGoesOnAfterARestart() = runBlocking {
+        val library = library()
+        library.togglePlaylist(newest)
+        library.togglePlaylist(middle)
+        val before = playback(library)
+        before.start(newest, PlaybackSource.Playlist)
+        before.pause()
+        before.awaitHistory()
+
+        // De app is gestopt en weer gestart: verder vanuit de minispeler.
+        val after = playback(library)
+        assertEquals(newest, after.episode)
+        after.play()
+        after.awaitHistory()
+        player.sound()
+        after.finish()
+        assertEquals(middle, after.episode)
+        assertTrue(after.active)
+    }
+
+    @Test
+    fun anUnfollowedPodcastGoesOnAfterARestartFromItsFile() = runBlocking {
+        val queues = folder.newFolder()
+        val library = library()
+        val before = playback(library, queues)
+        before.selectPreview(newest, listOf(newest, middle))
+        before.awaitQueue()
+        assertEquals(1, queues.listFiles()?.size)
+        before.pause()
+        before.awaitHistory()
+
+        val after = playback(library, queues)
+        after.play()
+        after.awaitHistory()
+        player.sound()
+        after.finish()
+        assertEquals(middle, after.episode)
+    }
+
+    @Test
+    fun aMissingShowQueueStopsWithAMessage() = runBlocking {
+        settings.session = JSONObject()
+            .put("episode", JSONObject(newest.toJson()))
+            .put("source", PlaybackSource.Preview("gone").toJson())
+            .toString()
+        val playback = playback(library(), folder.newFolder())
+        assertEquals(newest, playback.episode)
+        playback.play()
+        playback.awaitHistory()
+        player.sound()
+        playback.finish()
+        assertEquals(newest, playback.episode)
+        assertFalse(playback.active)
+        assertEquals(Message.NextEpisodeFailed, playback.message)
+    }
+
+    @Test
+    fun choosingFromAnotherListRemovesTheShowQueue() = runBlocking {
+        val queues = folder.newFolder()
+        val playback = playback(library(), queues)
+        playback.selectPreview(newest, listOf(newest, middle))
+        playback.awaitQueue()
+        playback.select(middle, PlaybackSource.Recent)
+        playback.awaitQueue()
+        assertEquals(0, queues.listFiles()?.size)
+    }
+
+    @Test
+    fun theSessionReplacesTheOldSetting() = runBlocking {
+        // Zoals iOS: een aflevering van vóór build 17 (alleen "episode") komt nog terug.
+        settings.episode = newest.toJson()
+        val library = library()
+        val first = playback(library)
+        assertEquals(newest, first.episode)
+        first.select(middle, PlaybackSource.Downloads)
+        first.awaitHistory()
+        assertNull(settings.episode)
+        assertNotNull(settings.session)
+
+        val second = playback(library)
+        assertEquals(middle, second.episode)
+        assertFalse("nog niet aan het spelen", second.continuesAfterEnd)
+    }
+
+    @Test
+    fun choosingWithoutAListForgetsTheSession() = runBlocking {
+        val library = library()
+        val first = playback(library)
+        first.select(newest, PlaybackSource.Playlist)
+        first.awaitHistory()
+        first.select(middle)
+        first.awaitHistory()
+        assertNull(settings.session)
+        assertEquals(middle, playback(library).episode)
     }
 }

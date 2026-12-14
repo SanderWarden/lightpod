@@ -179,9 +179,11 @@ class PlaybackProgressTest {
 
     private class RecordingTrace : StartupTrace {
         val events = mutableListOf<String>()
-        override fun begin() {
+        override fun begin(media: String) {
             events += "begin"
+            this.media += media
         }
+        val media = mutableListOf<String>()
         override fun end(outcome: String) {
             events += outcome
         }
@@ -201,6 +203,7 @@ class PlaybackProgressTest {
         playback.play()
         player.listener?.onFailed()
         assertEquals(listOf("begin", "playing", "begin", "cancelled", "begin", "failed"), trace.events)
+        assertEquals("zonder download: gestreamd", listOf("stream", "stream", "stream"), trace.media)
     }
 
     // De slaaptimer (iOS 181c08d)
@@ -250,7 +253,8 @@ class PlaybackProgressTest {
         library.togglePlaylist(first)
         library.togglePlaylist(second)
         val playback = playback()
-        playback.playFromPlaylist(first, library)
+        playback.attach(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         assertTrue(playback.continuesAfterEnd)

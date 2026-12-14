@@ -66,6 +66,7 @@ internal class FakePlayer : AudioPlayer {
 
 internal class MemorySettings : PlaybackSettings {
     override var episode: String? = null
+    override var session: String? = null
 }
 
 /** Een database die de luisterpositie niet kan lezen. */
