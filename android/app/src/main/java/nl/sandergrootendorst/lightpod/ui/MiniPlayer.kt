@@ -1,6 +1,7 @@
 package nl.sandergrootendorst.lightpod.ui
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
@@ -198,6 +200,7 @@ fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
         )
         val sheet = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
         var drag by remember { mutableStateOf(0f) }
+        var notesOpen by remember(episode.id) { mutableStateOf(false) }
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -288,19 +291,76 @@ fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
                         Fifteen(forward = true)
                     }
                 }
-                EpisodeActions(episode, library)
+                EpisodeActions(episode, library, onShowNotes = { notesOpen = true })
             }
-            episode.notes?.let { notes ->
-                Box(Modifier.padding(top = 16.dp).fillMaxWidth().height(0.5.dp).background(SheetBorder))
-                ShowNotes(notes, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 14.dp))
-            }
+        }
+        // De shownotes openen apart, via "…", zodat het afspeelblad klein blijft.
+        val notes = episode.notes
+        if (notesOpen && notes != null) {
+            BackHandler { notesOpen = false }
+            NotesSheet(notes, tallest, onClose = { notesOpen = false })
         }
     }
 }
 
-/** De knop "…" in het afspeelblad: in of uit de playlist, en downloaden of de download verwijderen. */
+/** De shownotes in een eigen blad over het afspeelblad: de HTML uit de feed als tekst, met tikbare links. */
 @Composable
-fun EpisodeActions(episode: Episode, library: Library) {
+private fun BoxScope.NotesSheet(html: String, tallest: Dp, onClose: () -> Unit) {
+    val text = remember(html) {
+        AnnotatedString.fromHtml(html, linkStyles = TextLinkStyles(style = SpanStyle(color = Mint)))
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .pointerInput(Unit) { detectTapGestures { onClose() } }
+            .clearAndSetSemantics {}
+    )
+    val sheet = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .heightIn(max = tallest)
+            .clip(sheet)
+            .background(Color.Black)
+            .border(0.5.dp, SheetBorder, sheet)
+            .pointerInput(Unit) {}
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .size(width = 36.dp, height = 5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(SheetBorder)
+        )
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.show_notes),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            RoundButton(stringResource(R.string.close_notes), Color.Transparent, onClose) {
+                Icon(LightpodIcons.ChevronDown, contentDescription = null, tint = MetaGray, modifier = Modifier.size(24.dp))
+            }
+        }
+        Text(
+            text,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            color = LightGray,
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 6.dp),
+        )
+    }
+}
+
+/** De knop "…" in het afspeelblad: shownotes, in of uit de playlist, en downloaden of de download verwijderen. */
+@Composable
+fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val added = episode.id in library.playlistIDs
     val saved = episode.id in library.savedIDs
@@ -310,6 +370,15 @@ fun EpisodeActions(episode: Episode, library: Library) {
             Icon(LightpodIcons.More, contentDescription = null, tint = MetaGray, modifier = Modifier.size(22.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.show_notes)) },
+                trailingIcon = { Icon(LightpodIcons.Notes, contentDescription = null) },
+                enabled = episode.notes != null,
+                onClick = {
+                    open = false
+                    onShowNotes()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)) },
                 trailingIcon = { Icon(if (added) LightpodIcons.ListCheck else LightpodIcons.ListAdd, contentDescription = null) },
@@ -337,24 +406,6 @@ fun EpisodeActions(episode: Episode, library: Library) {
                 },
             )
         }
-    }
-}
-
-/** De shownotes: de HTML uit de feed als gewone tekst, met tikbare links in mint. */
-@Composable
-private fun ShowNotes(html: String, modifier: Modifier) {
-    val text = remember(html) {
-        AnnotatedString.fromHtml(html, linkStyles = TextLinkStyles(style = SpanStyle(color = Mint)))
-    }
-    Column(modifier) {
-        Text(
-            stringResource(R.string.show_notes),
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(text, fontSize = 15.sp, lineHeight = 22.sp, color = LightGray, modifier = Modifier.padding(top = 8.dp))
     }
 }
 

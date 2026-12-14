@@ -29,6 +29,7 @@
     <string name="open_player">Open player</string>
     <string name="close_player">Close player</string>
     <string name="show_notes">Show notes</string>
+    <string name="close_notes">Close show notes</string>
     <string name="episode_actions">Episode actions</string>
     <string name="remove">Remove</string>
     <string name="download">Download</string>

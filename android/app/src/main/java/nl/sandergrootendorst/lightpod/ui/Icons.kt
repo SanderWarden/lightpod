@@ -151,4 +151,7 @@ object LightpodIcons {
         "QueueMusic",
         "M15,6H3v2h12V6zM15,10H3v2h12V10zM3,16h8v-2H3V16zM17,6v8.18C16.69,14.07 16.35,14 16,14c-1.66,0 -3,1.34 -3,3s1.34,3 3,3s3,-1.34 3,-3V8h3V6H17z",
     )
+
+    /** notes: shownotes. */
+    val Notes = icon("Notes", "M3,18h12v-2H3V18zM3,6v2h18V6H3zM3,13h18v-2H3V13z")
 }
