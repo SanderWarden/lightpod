@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,8 +63,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 // Ralfs ontwerp "Lightpod – compact redesign", A (lijst), op iOS en Android gelijk:
-// - een regel is alleen tekst: de titel, daaronder podcast en datum (of de resterende tijd voor wat nu
-//   speelt), met kleine tekens voor "gedownload" en "in de playlist". Wat nu speelt is mint, met balkjes;
+// - een regel heeft het hoesje van de podcast (sinds iOS 939ce3c), de titel, daaronder podcast en datum
+//   (of de resterende tijd voor wat nu speelt), met kleine tekens voor "gedownload" en "in de playlist".
+//   Wat nu speelt is mint, met balkjes;
 // - tikken speelt, of pauzeert wat nu speelt;
 // - naar links vegen toont de knoppen Playlist en Download (of Remove voor een download). In Recent
 //   Episodes staat daar ook Dismiss, dat de aflevering uit die lijst haalt (sinds iOS 21645f8);
@@ -215,7 +215,7 @@ fun EpisodeRow(
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Row(
                 Modifier
                     .weight(1f)
                     .semantics {
@@ -246,48 +246,52 @@ fun EpisodeRow(
                             else -> select(episode)
                         }
                     }
-                    .heightIn(min = 48.dp)
-                    .padding(vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Hooguit twee regels, met puntjes als de titel langer is (zoals iOS sinds c73fe4c).
-                Text(
-                    episode.title,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isCurrent) Mint else Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (isCurrent) Icon(LightpodIcons.Bars, contentDescription = null, tint = Mint, modifier = Modifier.size(12.dp))
-                    val parts = mutableListOf<String>()
-                    if (!podcastDetail) parts += episode.show
-                    val remaining = playback.remainingMinutes
-                    if (isCurrent && remaining != null) parts += stringResource(R.string.minutes_remaining, remaining)
-                    else episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+                // Het hoesje van de podcast, 56 punten (sinds iOS 939ce3c, build 18).
+                CoverThumbnail(library, episode.coverFile, episode.coverURL, size = 56.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    // Hooguit twee regels, met puntjes als de titel langer is (zoals iOS sinds c73fe4c).
                     Text(
-                        parts.joinToString(" · "),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = MetaGray,
-                        maxLines = 1,
+                        episode.title,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isCurrent) Mint else Color.White,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = MetaGray)
-                    } else if (saved) {
-                        Icon(LightpodIcons.DownloadLine, contentDescription = stringResource(R.string.downloaded), tint = Mint, modifier = Modifier.size(12.dp))
-                    }
-                    if (added) {
-                        Icon(
-                            LightpodIcons.ListCheck,
-                            contentDescription = stringResource(R.string.in_playlist),
-                            tint = MetaGray,
-                            modifier = Modifier.size(12.dp),
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (isCurrent) Icon(LightpodIcons.Bars, contentDescription = null, tint = Mint, modifier = Modifier.size(12.dp))
+                        val parts = mutableListOf<String>()
+                        if (!podcastDetail) parts += episode.show
+                        val remaining = playback.remainingMinutes
+                        if (isCurrent && remaining != null) parts += stringResource(R.string.minutes_remaining, remaining)
+                        else episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+                        Text(
+                            parts.joinToString(" · "),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = MetaGray,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (busy) {
+                            CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = MetaGray)
+                        } else if (saved) {
+                            Icon(LightpodIcons.DownloadLine, contentDescription = stringResource(R.string.downloaded), tint = Mint, modifier = Modifier.size(12.dp))
+                        }
+                        if (added) {
+                            Icon(
+                                LightpodIcons.ListCheck,
+                                contentDescription = stringResource(R.string.in_playlist),
+                                tint = MetaGray,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
                     }
                 }
             }
