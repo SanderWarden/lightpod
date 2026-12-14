@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,6 +117,11 @@ fun LightpodApp(library: Library, playback: Playback) {
             }
         }
 
+        // Edit op de playlist (sinds iOS 3704d72): alleen op dat tabblad en vanaf twee afleveringen.
+        var playlistEditing by rememberSaveable { mutableStateOf(false) }
+        val canEditPlaylist = destination == Destination.Playlist && library.playlist.size > 1
+        LaunchedEffect(canEditPlaylist) { if (!canEditPlaylist) playlistEditing = false }
+
         // Het afspeelblad ligt over de tabbladen heen; de terugknop sluit het eerst.
         var playerOpen by rememberSaveable { mutableStateOf(false) }
         val showsPlayer = playerOpen && playback.episode != null
@@ -139,7 +146,12 @@ fun LightpodApp(library: Library, playback: Playback) {
                     // Een kleine kop met de naam van het tabblad; op Episodes met de verversknop.
                     // Een podcastpagina heeft zijn eigen kop (Terug, Follow).
                     if (!(destination == Destination.Podcasts && catalog.feedTitle != null)) {
-                        Header(destination, library)
+                        Header(
+                            destination,
+                            library,
+                            editing = if (canEditPlaylist) playlistEditing else null,
+                            onEdit = { playlistEditing = !playlistEditing },
+                        )
                     }
                     Box(
                         Modifier
@@ -156,7 +168,9 @@ fun LightpodApp(library: Library, playback: Playback) {
                             // Na kiezen blijf je op dit tabblad; de spelerbalk onderaan laat zien wat speelt (iOS a1a3bff).
                             destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback)
                             // Vanuit de playlist kiezen: na afloop volgt de volgende.
-                            else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
+                            else -> PlaylistScreen(library, playback, editing = playlistEditing && canEditPlaylist) { episode ->
+                                playback.playFromPlaylist(episode, library)
+                            }
                         }
                     }
                 }
@@ -182,9 +196,12 @@ fun LightpodApp(library: Library, playback: Playback) {
     }
 }
 
-/** De kop bovenaan: de naam van het tabblad, en op Episodes de knop om te verversen of te stoppen. */
+/**
+ * De kop bovenaan: de naam van het tabblad, op Episodes de knop om te verversen of te stoppen, en op
+ * Playlists vanaf twee afleveringen Edit/Done ([editing] is dan niet null).
+ */
 @Composable
-private fun Header(destination: Destination, library: Library) {
+private fun Header(destination: Destination, library: Library, editing: Boolean?, onEdit: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -197,6 +214,15 @@ private fun Header(destination: Destination, library: Library) {
             color = Color.White,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
+        if (editing != null) {
+            TextButton(onClick = onEdit, colors = ButtonDefaults.textButtonColors(contentColor = Mint)) {
+                Text(
+                    stringResource(if (editing) R.string.done else R.string.edit),
+                    fontSize = 17.sp,
+                    fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
+        }
         if (destination == Destination.Episodes) {
             val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
             val enabled = library.refreshing || library.follows.isNotEmpty()

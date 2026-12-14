@@ -128,6 +128,12 @@ object LightpodIcons {
         "M14,10H2v2h12V10zM14,6H2v2h12V6zM2,16h8v-2H2V16zM21.5,11.5L23,13l-6.99,7l-4.51,-4.5L13,14l3.01,3L21.5,11.5z",
     )
 
+    /** Lijst met een min: uit de playlist halen (text.badge.minus op iOS, sinds 3704d72). */
+    val ListRemove = icon("ListRemove", "M14,10H3v2h11V10zM14,6H3v2h11V6zM3,16h7v-2H3V16zM12,14h10v2H12V14z")
+
+    /** Drie streepjes: slepen om de volgorde te veranderen. */
+    val DragHandle = icon("DragHandle", "M4,7h16v1.5H4V7zM4,11.25h16v1.5H4V11.25zM4,15.5h16v1.5H4V15.5z")
+
     /** Een pijl omlaag op een streep: downloaden en gedownload. */
     val DownloadLine = icon("DownloadLine", "M5,20h14v-2H5V20zM19,9h-4V3H9v6H5l7,7L19,9z")
 

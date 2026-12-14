@@ -29,6 +29,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | Volgorde van toevoegen. | Hetzelfde. | = | |
+| Edit (vanaf twee): slepen in een andere volgorde, bewaard (sinds `3704d72`). | Hetzelfde, met een greep rechts; TalkBack heeft Move up en Move down. | = | |
+| Vegen: Remove from playlist, helemaal doorvegen haalt eruit. | Hetzelfde. | = | |
 | Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
 
 ## Afleveringsregel
