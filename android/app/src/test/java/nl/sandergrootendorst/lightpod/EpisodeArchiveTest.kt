@@ -1,0 +1,172 @@
+package nl.sandergrootendorst.lightpod
+
+import nl.sandergrootendorst.lightpod.Fixtures.DAY
+import nl.sandergrootendorst.lightpod.Fixtures.FEED
+import nl.sandergrootendorst.lightpod.Fixtures.episode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class EpisodeArchiveTest {
+    private val now = System.currentTimeMillis()
+    private val sql = JdbcSql()
+    private val archive = EpisodeArchive(sql)
+
+    private fun follow(feed: String = FEED, title: String = "Test Cast", episodes: List<Episode>) =
+        archive.setFollowed(true, FollowedPodcast(title, feed, episodes))
+
+    @Test
+    fun followingSurvivesARestart() {
+        val file = File.createTempFile("lightpod", ".sqlite")
+        try {
+            JdbcSql(file).use { first ->
+                EpisodeArchive(first).setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(episode(1, now))))
+            }
+            JdbcSql(file).use { second ->
+                val reopened = EpisodeArchive(second)
+                val follows = reopened.start()
+                assertEquals(listOf("Test Cast"), follows.map { it.title })
+                assertEquals(listOf("Episode 1"), follows[0].episodes.map { it.title })
+                assertEquals(listOf("Episode 1"), reopened.recent(now, 51).map { it.title })
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun unfollowRemovesEpisodesAndValidators() {
+        archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(episode(1, now))), FeedValidators("\"e\"", null))
+        assertEquals(1, archive.validators().size)
+        val follows = archive.setFollowed(false, FollowedPodcast("Test Cast", FEED, emptyList()))
+        assertTrue(follows.isEmpty())
+        assertTrue(archive.validators().isEmpty())
+        assertTrue(archive.episodes(FEED).isEmpty())
+    }
+
+    @Test
+    fun followOrderIsKept() {
+        follow("https://a.example.com/feed", "A", emptyList())
+        val follows = follow("https://b.example.com/feed", "B", emptyList())
+        assertEquals(listOf("A", "B"), follows.map { it.title })
+    }
+
+    @Test
+    fun recentHidesEpisodesOlderThanOneMonth() {
+        follow(episodes = listOf(episode(1, now - 2 * DAY), episode(2, now - 45 * DAY), episode(3, now - 10 * DAY)))
+        assertEquals(listOf("Episode 1", "Episode 3"), archive.recent(now, 51).map { it.title })
+    }
+
+    @Test
+    fun episodeWithoutDateCountsFromFirstSeen() {
+        follow(episodes = listOf(episode(1, published = null)))
+        assertEquals(1, archive.recent(now, 51).size)
+        assertEquals(0, archive.recent(now + 40 * DAY, 51).size)
+        assertNotNull(archive.episodes(FEED).single().firstSeen)
+    }
+
+    @Test
+    fun heardEpisodesStayVisible() {
+        follow(episodes = listOf(episode(1, now - 90 * DAY), episode(2, now - 80 * DAY)))
+        sql.execute("INSERT INTO history(audio,heard) VALUES(?,1)", listOf("https://cdn.example.com/audio/2.mp3"))
+        assertEquals(listOf("Episode 2"), archive.recent(now, 51).map { it.title })
+    }
+
+    @Test
+    fun sameAudioInTwoFeedsAppearsOnce() {
+        val shared = "https://cdn.example.com/audio/shared.mp3"
+        follow("https://a.example.com/feed", "A", listOf(episode(1, now - DAY, "https://a.example.com/feed", shared)))
+        follow("https://b.example.com/feed", "B", listOf(episode(1, now - DAY, "https://b.example.com/feed", shared)))
+        assertEquals(1, archive.recent(now, 51).size)
+    }
+
+    @Test
+    fun recentPagesWithoutGapsOrRepeats() {
+        // 120 afleveringen, één per uur; ook twee met dezelfde datum.
+        val items = (1..120).map { episode(it, now - it * 60L * 60 * 1000) } +
+            episode(500, now - 3 * 60L * 60 * 1000)
+        follow(episodes = items)
+        val seen = mutableListOf<Episode>()
+        var page = archive.recent(now, 51)
+        assertEquals(51, page.size)
+        seen += page.take(50)
+        page = archive.recent(now, 51, after = seen.last())
+        assertEquals(51, page.size)
+        seen += page.take(50)
+        page = archive.recent(now, 51, after = seen.last())
+        assertEquals(21, page.size)
+        seen += page
+        assertEquals(121, seen.size)
+        assertEquals(121, seen.map { it.url }.toSet().size)
+        val dates = seen.map { it.published!! }
+        assertEquals(dates.sortedDescending(), dates)
+    }
+
+    @Test
+    fun recentWorksForALargeArchive() {
+        // Meer dan 255 afleveringen: de andere zoekweg in recent().
+        follow(episodes = (1..300).map { episode(it, now - it * 60L * 1000) })
+        val first = archive.recent(now, 51)
+        assertEquals(51, first.size)
+        assertEquals("Episode 1", first[0].title)
+        val second = archive.recent(now, 51, after = first[49])
+        assertEquals("Episode 51", second[0].title)
+    }
+
+    @Test
+    fun podcastPagesOfFifty() {
+        follow(episodes = (1..120).map { episode(it, now - it * DAY) })
+        val first = archive.episodes(FEED)
+        assertEquals(51, first.size)
+        assertEquals("Episode 1", first[0].title)
+        val second = archive.episodes(FEED, after = first[49])
+        assertEquals("Episode 51", second[0].title)
+        val third = archive.episodes(FEED, after = second[49])
+        assertEquals(20, third.size)
+    }
+
+    @Test
+    fun mergeRecognisesAnEpisodeByGuidWhenItsAudioLinkChanges() {
+        follow(episodes = listOf(episode(1, now - DAY)))
+        val firstSeen = archive.episodes(FEED).single().firstSeen
+        val moved = episode(1, now - DAY, audio = "https://cdn.example.com/moved/1.mp3")
+        val changed = archive.apply(listOf(FEED to FeedContent(listOf(moved), null, FeedValidators())))
+        assertEquals(1, changed)
+        val stored = archive.episodes(FEED).single()
+        assertEquals("https://cdn.example.com/moved/1.mp3", stored.url)
+        assertEquals(firstSeen, stored.firstSeen)
+    }
+
+    @Test
+    fun unchangedEpisodesAreNotRewritten() {
+        val items = listOf(episode(1, now - DAY), episode(2, now - 2 * DAY))
+        follow(episodes = items)
+        assertEquals(0, archive.apply(listOf(FEED to FeedContent(items, null, FeedValidators()))))
+        val update = listOf(episode(1, now - DAY).copy(title = "Renamed"), episode(3, now))
+        assertEquals(2, archive.apply(listOf(FEED to FeedContent(update, null, FeedValidators()))))
+        assertEquals(listOf("Episode 3", "Renamed", "Episode 2"), archive.episodes(FEED).map { it.title })
+    }
+
+    @Test
+    fun refreshOfAnUnfollowedFeedIsIgnored() {
+        val count = archive.apply(listOf(FEED to FeedContent(listOf(episode(1, now)), null, FeedValidators("\"e\"", null))))
+        assertEquals(0, count)
+        assertTrue(archive.episodes(FEED).isEmpty())
+        assertTrue(archive.validators().isEmpty())
+    }
+
+    @Test
+    fun validatorsAreStoredUpdatedAndRemoved() {
+        follow(episodes = emptyList())
+        fun apply(validators: FeedValidators) =
+            archive.apply(listOf(FEED to FeedContent(emptyList(), null, validators)))
+        apply(FeedValidators("\"one\"", "Mon, 07 Dec 2026 10:00:00 GMT"))
+        assertEquals(FeedValidators("\"one\"", "Mon, 07 Dec 2026 10:00:00 GMT"), archive.validators()[FEED])
+        apply(FeedValidators("\"two\"", null))
+        assertEquals(FeedValidators("\"two\"", null), archive.validators()[FEED])
+        apply(FeedValidators())
+        assertTrue(archive.validators().isEmpty())
+    }
+}

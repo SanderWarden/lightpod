@@ -1,0 +1,296 @@
+package nl.sandergrootendorst.lightpod
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.helpers.DefaultHandler
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.xml.parsers.SAXParserFactory
+
+// Tegenhanger van Catalog.swift: zoeken in Apple's podcastdirectory en RSS-feeds lezen.
+// Hoesjes (thumbnail) komen in een latere stap.
+
+/** Eén aflevering. Datums in milliseconden sinds 1970; [url] (de audiolink) is de sleutel. */
+data class Episode(
+    val title: String,
+    val show: String,
+    val url: String,
+    val guid: String? = null,
+    val feedURL: String? = null,
+    val coverFile: String? = null,
+    val firstSeen: Long? = null,
+    val published: Long? = null,
+) {
+    val id: String get() = url
+
+    fun toJson(): String = JSONObject().apply {
+        put("title", title)
+        put("show", show)
+        put("url", url)
+        put("guid", guid)
+        put("feedURL", feedURL)
+        put("coverFile", coverFile)
+        put("firstSeen", firstSeen)
+        put("published", published)
+    }.toString()
+
+    companion object {
+        fun fromJson(text: String): Episode {
+            val json = JSONObject(text)
+            fun string(key: String) = if (json.has(key) && !json.isNull(key)) json.getString(key) else null
+            fun long(key: String) = if (json.has(key) && !json.isNull(key)) json.getLong(key) else null
+            return Episode(
+                title = json.getString("title"),
+                show = json.getString("show"),
+                url = json.getString("url"),
+                guid = string("guid"),
+                feedURL = string("feedURL"),
+                coverFile = string("coverFile"),
+                firstSeen = long("firstSeen"),
+                published = long("published"),
+            )
+        }
+    }
+}
+
+/** Een zoekresultaat van Apple. */
+data class Show(val collectionName: String, val feedUrl: String?, val collectionId: Long) {
+    val id: Long get() = collectionId
+}
+
+data class FeedValidators(val etag: String? = null, val modified: String? = null)
+
+class FeedContent(val episodes: List<Episode>, val cover: String?, val validators: FeedValidators)
+
+class HttpStatusException(val status: Int) : IOException("HTTP $status")
+
+object Catalog {
+    const val MAXIMUM_EPISODES = 150
+    private const val USER_AGENT = "Lightpod (Android)"
+
+    fun searchUrl(query: String): String {
+        val term = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
+        return "https://itunes.apple.com/search?term=$term&entity=podcast&country=NL&limit=25"
+    }
+
+    suspend fun search(query: String): List<Show> =
+        request(searchUrl(query), FeedValidators()) { connection ->
+            if (connection.responseCode !in 200..299) throw HttpStatusException(connection.responseCode)
+            parseSearch(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+        }
+
+    /** Zoals Catalog.search: alleen resultaten met een feedUrl. */
+    fun parseSearch(json: String): List<Show> {
+        val results = JSONObject(json).getJSONArray("results")
+        return (0 until results.length()).map { index ->
+            val item = results.getJSONObject(index)
+            Show(
+                collectionName = item.getString("collectionName"),
+                feedUrl = if (item.has("feedUrl") && !item.isNull("feedUrl")) item.getString("feedUrl") else null,
+                collectionId = item.getLong("collectionId"),
+            )
+        }.filter { it.feedUrl != null }
+    }
+
+    /** Haalt een feed op. Geeft null als de server 304 (ongewijzigd) antwoordt op meegestuurde validators. */
+    suspend fun episodes(url: String, validators: FeedValidators = FeedValidators()): FeedContent? =
+        request(url, validators) { connection ->
+            val status = connection.responseCode
+            feedResponse(
+                status = status,
+                sent = validators,
+                received = FeedValidators(connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified")),
+                base = url,
+                body = { connection.inputStream },
+            )
+        }
+
+    /** Het deel van Catalog.episodes na het antwoord van de server, los te testen. */
+    fun feedResponse(status: Int, sent: FeedValidators, received: FeedValidators, base: String, body: () -> InputStream): FeedContent? {
+        if (status == 304 && sent != FeedValidators()) return null
+        if (status != 200) throw HttpStatusException(status)
+        val reader = FeedReader(base)
+        body().use { reader.read(it) }
+        val link = reader.coverURL ?: return FeedContent(reader.episodes, null, received)
+        val file = coverName(link)
+        return FeedContent(reader.episodes.map { it.copy(coverFile = file) }, link, received)
+    }
+
+    fun parseFeed(xml: String, base: String): FeedContent =
+        feedResponse(200, FeedValidators(), FeedValidators(), base) { xml.byteInputStream() }!!
+
+    fun coverName(url: String): String =
+        "cover-" + MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".png"
+
+    // HttpURLConnection reageert zelf niet op het stoppen van een coroutine. Daarom verbreekt een
+    // wachter de verbinding zodra het verzoek wordt afgebroken (bijvoorbeeld met de stopknop).
+    private suspend fun <T> request(url: String, validators: FeedValidators, read: (HttpURLConnection) -> T): T =
+        withContext(Dispatchers.IO) {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.useCaches = false
+            connection.connectTimeout = 60_000
+            connection.readTimeout = 60_000
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            validators.etag?.let { connection.setRequestProperty("If-None-Match", it) }
+            validators.modified?.let { connection.setRequestProperty("If-Modified-Since", it) }
+            val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            try {
+                read(connection)
+            } finally {
+                watcher.cancel()
+            }
+        }
+}
+
+/**
+ * Tegenhanger van FeedReader in Catalog.swift. Leest de feed van begin tot eind met dezelfde regels:
+ * hooguit 150 afleveringen, dubbele audiolinks weg, hoesje uit itunes:image of image/url.
+ */
+internal class FeedReader(private val base: String) : DefaultHandler() {
+    val episodes = mutableListOf<Episode>()
+    var coverURL: String? = null
+        private set
+
+    private val path = ArrayList<String>()
+    private val guid = StringBuilder()
+    private val dateText = StringBuilder()
+    private val title = StringBuilder()
+    private val show = StringBuilder()
+    private val imageText = StringBuilder()
+    private var audio: String? = null
+    private val seen = HashSet<String>()
+
+    private class Finished : SAXException()
+
+    fun read(input: InputStream) {
+        val factory = SAXParserFactory.newInstance()
+        factory.isNamespaceAware = false
+        factory.isValidating = false
+        // Geen externe bestanden of DTD's laden, net als XMLParser op iOS.
+        for (feature in listOf(
+            "http://xml.org/sax/features/external-general-entities",
+            "http://xml.org/sax/features/external-parameter-entities",
+            "http://apache.org/xml/features/nonvalidating/load-external-dtd",
+        )) {
+            try { factory.setFeature(feature, false) } catch (_: Exception) {}
+        }
+        try {
+            factory.newSAXParser().parse(InputSource(input), this)
+        } catch (_: Finished) {
+            // 150 afleveringen bereikt: de rest van de feed hoeft niet gelezen te worden.
+        } catch (error: SAXException) {
+            // Zoals iOS: een kapotte feed is een fout, tenzij de grens van 150 al bereikt was.
+            if (episodes.size != Catalog.MAXIMUM_EPISODES) throw IOException("Couldn’t read the feed.", error)
+        }
+    }
+
+    private fun endsWith(vararg names: String): Boolean {
+        if (path.size < names.size) return false
+        val start = path.size - names.size
+        return names.indices.all { path[start + it] == names[it] }
+    }
+
+    private fun parent(): String? = if (path.size >= 2) path[path.size - 2] else null
+
+    private fun resolve(text: String): String? = try {
+        val url = URL(URL(base), text)
+        if (url.protocol == "https" || url.protocol == "http") url.toString() else null
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun imageURL(text: String): String? = resolve(text.trim())
+
+    override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes) {
+        val name = qName?.takeIf { it.isNotEmpty() } ?: localName.orEmpty()
+        path.add(name)
+        if (endsWith("channel", "itunes:image")) attributes.getValue("href")?.let { coverURL = imageURL(it) }
+        if (name == "item") {
+            title.setLength(0); guid.setLength(0); dateText.setLength(0); audio = null
+        }
+        if (name == "enclosure" && parent() == "item") {
+            attributes.getValue("url")?.let { link -> resolve(link)?.let { audio = it } }
+        }
+    }
+
+    override fun characters(ch: CharArray, start: Int, length: Int) {
+        if (endsWith("channel", "image", "url")) imageText.append(ch, start, length)
+        if (endsWith("item", "guid")) guid.append(ch, start, length)
+        if (endsWith("item", "pubDate")) dateText.append(ch, start, length)
+        if (path.lastOrNull() != "title") return
+        when (parent()) {
+            "channel" -> show.append(ch, start, length)
+            "item" -> title.append(ch, start, length)
+        }
+    }
+
+    override fun endElement(uri: String?, localName: String?, qName: String?) {
+        val name = qName?.takeIf { it.isNotEmpty() } ?: localName.orEmpty()
+        if (endsWith("channel", "image", "url") && coverURL == null) coverURL = imageURL(imageText.toString())
+        val link = audio
+        if (name == "item" && link != null && seen.add(link)) {
+            val identifier = guid.toString().trim()
+            episodes.add(
+                Episode(
+                    title = title.toString().trim(),
+                    show = show.toString().trim(),
+                    url = link,
+                    guid = identifier.ifEmpty { null },
+                    feedURL = base,
+                    published = FeedDates.parse(dateText.toString().trim()),
+                )
+            )
+        }
+        if (path.isNotEmpty()) path.removeAt(path.size - 1)
+        if (episodes.size == Catalog.MAXIMUM_EPISODES) throw Finished()
+    }
+
+    // Entiteiten zoals in HTML (bijvoorbeeld &nbsp;) zonder DTD: laat de parser niets van buiten ophalen.
+    override fun resolveEntity(publicId: String?, systemId: String?): InputSource = InputSource(java.io.StringReader(""))
+}
+
+/** De datumnotatie van RSS (RFC 822), zoals de DateFormatter in Catalog.swift: "EEE, d MMM yyyy HH:mm:ss Z". */
+object FeedDates {
+    private val weekdays = setOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+    fun parse(text: String): Long? {
+        // Veel feeds hebben een verkeerde weekdag. Die telt niet mee, alleen de rest van de datum.
+        val comma = text.indexOf(", ")
+        if (comma != 3 || text.substring(0, 3).lowercase(Locale.US) !in weekdays) return null
+        val rest = text.substring(comma + 2)
+        val formatter = SimpleDateFormat("d MMM yyyy HH:mm:ss Z", Locale.US).apply { isLenient = false }
+        val position = ParsePosition(0)
+        val date: Date = formatter.parse(rest, position) ?: return null
+        return if (position.index == rest.length) date.time else null
+    }
+}
+
+/** Herkent een geplakte RSS-link zoals CatalogView.search: http(s) met een server. */
+fun feedLink(text: String): String? = try {
+    val uri = URI(text)
+    if ((uri.scheme == "https" || uri.scheme == "http") && uri.host != null) text else null
+} catch (_: Exception) {
+    null
+}

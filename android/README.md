@@ -2,7 +2,7 @@
 
 De Android-versie van Lightpod. Het doel is hetzelfde gedrag als de iOS-app in deze repository (`MyApp/`), met zo weinig mogelijk batterijgebruik.
 
-Status: fase 0. Er is een app met het Lightpod-icoon en de drie tabbladen, nog zonder inhoud. Het werkplan staat in [PLAN.md](PLAN.md).
+Status: fase 1, zoeken en volgen. De app heeft het Lightpod-icoon. Je kunt podcasts zoeken (of een RSS-link plakken), volgen en hun recente afleveringen zien en verversen. Afspelen komt in fase 2. Het werkplan staat in [PLAN.md](PLAN.md).
 
 ## Test-APK
 
@@ -22,6 +22,12 @@ cd android
 ```
 
 De APK staat dan in `app/build/outputs/apk/debug/`.
+
+De unittests (met verzonnen feeds) draai je met:
+
+```
+./gradlew testDebugUnitTest
+```
 
 | Onderdeel | Versie |
 |---|---|

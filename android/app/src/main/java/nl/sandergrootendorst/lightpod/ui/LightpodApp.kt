@@ -18,7 +18,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,9 +36,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.drop
+import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.R
 
-// Tegenhanger van ContentView.swift. Fase 0: alleen de drie tabbladen, nog zonder inhoud.
+// Tegenhanger van ContentView.swift: de drie tabbladen. Playlist is nog leeg.
 
 private enum class Destination(@StringRes val title: Int) {
     Episodes(R.string.tab_episodes),
@@ -43,13 +49,27 @@ private enum class Destination(@StringRes val title: Int) {
 }
 
 @Composable
-fun LightpodApp() {
+fun LightpodApp(library: Library) {
     LightpodTheme {
         var destination by rememberSaveable { mutableStateOf(Destination.Episodes) }
+        val scope = rememberCoroutineScope()
+        val catalog = remember(library) { CatalogState(library, scope) }
 
-        // Android-terugknop: vanaf een ander tabblad eerst terug naar Episodes, daarna sluit de app.
+        LaunchedEffect(library) { library.loadIfNeeded() }
+        LaunchedEffect(catalog) {
+            snapshotFlow { library.archiveVersion }.drop(1).collect { catalog.archiveChanged() }
+        }
+
+        fun select(item: Destination) {
+            library.listDate = System.currentTimeMillis()
+            destination = item
+        }
+
+        // Android-terugknop: op een podcastpagina terug naar de lijst; op een ander tabblad
+        // eerst terug naar Episodes; op Episodes sluit de app.
         BackHandler(enabled = destination != Destination.Episodes) {
-            destination = Destination.Episodes
+            if (destination == Destination.Podcasts && catalog.feedTitle != null) catalog.back()
+            else select(Destination.Episodes)
         }
 
         Column(
@@ -60,17 +80,25 @@ fun LightpodApp() {
         ) {
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 Destination.entries.forEach { item ->
-                    TabButton(item, selected = item == destination) { destination = item }
+                    TabButton(item, selected = item == destination) { select(item) }
                 }
             }
             HorizontalDivider()
             Box(Modifier.fillMaxSize()) {
-                Text(
-                    text = stringResource(destination.title),
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(24.dp),
-                )
+                when {
+                    destination == Destination.Episodes ->
+                        EpisodesScreen(library, onAddPodcasts = { select(Destination.Podcasts) })
+                    !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
+                        Progress(stringResource(R.string.loading_library))
+                    }
+                    destination == Destination.Podcasts -> CatalogScreen(library, catalog)
+                    else -> Text(
+                        text = stringResource(destination.title),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
             }
         }
     }

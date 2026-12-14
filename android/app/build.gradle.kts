@@ -36,4 +36,11 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.kotlinx.coroutines.android)
+
+    // Unittests draaien op de bouw-pc, niet op de telefoon. Daar ontbreken Androids eigen
+    // JSON en SQLite, dus gebruiken de tests een gewone versie daarvan.
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.sqlite.jdbc)
 }

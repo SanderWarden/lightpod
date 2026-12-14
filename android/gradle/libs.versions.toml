@@ -4,11 +4,21 @@ agp = "9.5.3"
 kotlin = "2.4.21"
 composeBom = "2026.12.00"
 activityCompose = "1.13.0"
+# Zit al in Compose; hier alleen bij naam genoemd omdat de app er zelf direct gebruik van maakt.
+coroutines = "1.10.2"
+# Alleen voor de unittests, niet in de app.
+junit = "4.13.2"
+json = "20260814"
+sqliteJdbc = "3.54.1.0"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+json = { group = "org.json", name = "json", version.ref = "json" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

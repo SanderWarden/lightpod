@@ -4,4 +4,31 @@
     <string name="tab_episodes">Episodes</string>
     <string name="tab_podcasts">Podcasts</string>
     <string name="tab_playlist">Playlist</string>
+    <string name="loading_library">Loading library…</string>
+
+    <!-- Episodes -->
+    <string name="recent_episodes">Recent Episodes</string>
+    <string name="check_for_new_episodes">Check for new episodes</string>
+    <string name="stop_refreshing">Stop refreshing</string>
+    <string name="checking_for_new_episodes">Checking for new episodes…</string>
+    <string name="not_following_yet">You’re not following any podcasts yet.</string>
+    <string name="add_podcasts">Add podcasts</string>
+    <string name="show_more_episodes">Show More Episodes</string>
+    <string name="recent_empty">Episodes from podcasts you follow appear here.</string>
+
+    <!-- Podcasts -->
+    <string name="search_placeholder">Podcast name or RSS link</string>
+    <string name="clear_search">Clear search</string>
+    <string name="search">Search</string>
+    <string name="back">Back</string>
+    <string name="follow">Follow</string>
+    <string name="unfollow">Unfollow</string>
+    <string name="loading">Loading…</string>
+    <string name="episodes_header">Episodes</string>
+    <string name="following">Following</string>
+    <string name="no_podcasts_followed">No podcasts followed yet</string>
+    <string name="no_podcasts_followed_hint">Search for a podcast and choose Follow to see its latest episodes.</string>
+    <string name="no_podcasts_found">No podcasts found.</string>
+    <string name="feed_has_no_audio">This feed has no audio episodes.</string>
+    <string name="load_failed">Couldn’t load the feed or search results. Check your connection or the RSS link and try again.</string>
 </resources>
