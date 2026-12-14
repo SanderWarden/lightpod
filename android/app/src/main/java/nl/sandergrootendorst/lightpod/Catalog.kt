@@ -88,13 +88,13 @@ object Catalog {
     const val MAXIMUM_EPISODES = 150
     private const val USER_AGENT = "Lightpod (Android)"
 
-    fun searchUrl(query: String): String {
+    fun searchUrl(query: String, country: String): String {
         val term = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-        return "https://itunes.apple.com/search?term=$term&entity=podcast&country=NL&limit=25"
+        return "https://itunes.apple.com/search?term=$term&entity=podcast&country=$country&limit=25"
     }
 
-    suspend fun search(query: String): List<Show> =
-        request(searchUrl(query), FeedValidators()) { connection ->
+    suspend fun search(query: String, country: String): List<Show> =
+        request(searchUrl(query, country), FeedValidators()) { connection ->
             if (connection.responseCode !in 200..299) throw HttpStatusException(connection.responseCode)
             parseSearch(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
         }

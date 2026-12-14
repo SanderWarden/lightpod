@@ -10,6 +10,7 @@ nonisolated struct Episode: Codable, Identifiable, Equatable {
     var guid: String? = nil
     var feedURL: URL? = nil
     var coverFile: String? = nil
+    var coverURL: URL? = nil
     var firstSeen: Date? = nil
     var published: Date? = nil
     var id: URL { url }
@@ -18,6 +19,7 @@ nonisolated struct Episode: Codable, Identifiable, Equatable {
 nonisolated struct Show: Decodable, Identifiable {
     let collectionName: String
     let feedUrl: URL?
+    var artworkUrl60: URL?
     let collectionId: Int
     var id: Int { collectionId }
 }
@@ -42,12 +44,12 @@ nonisolated enum Catalog {
         return data
     }
 
-    static func search(_ query: String) async throws -> [Show] {
+    static func search(_ query: String, country: String) async throws -> [Show] {
         var parts = URLComponents()
         parts.scheme = "https"
         parts.host = "itunes.apple.com"
         parts.path = "/search"
-        parts.queryItems = ["term": query, "entity": "podcast", "country": "NL", "limit": "25"].map(URLQueryItem.init)
+        parts.queryItems = ["term": query, "entity": "podcast", "country": country, "limit": "25"].map(URLQueryItem.init)
         guard let url = parts.url else { throw URLError(.badURL) }
         struct Response: Decodable { let results: [Show] }
         return try JSONDecoder().decode(Response.self, from: await data(url)).results.filter { $0.feedUrl != nil }
@@ -70,6 +72,7 @@ nonisolated enum Catalog {
         let file = coverName(link)
         let episodes = reader.episodes.map { episode in
             var item = episode
+            item.coverURL = link
             item.coverFile = file
             return item
         }

@@ -62,7 +62,10 @@ fun LightpodApp(library: Library, playback: Playback) {
     LightpodTheme {
         var destination by rememberSaveable { mutableStateOf(Destination.Episodes) }
         val scope = rememberCoroutineScope()
-        val catalog = remember(library) { CatalogState(library, scope) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val catalog = remember(library) {
+            CatalogState(library, scope, context.getSharedPreferences("catalog", android.content.Context.MODE_PRIVATE))
+        }
 
         LaunchedEffect(library) { library.loadIfNeeded() }
         LaunchedEffect(catalog) {
