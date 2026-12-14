@@ -70,8 +70,9 @@ jobs:
           echo "Bovenste Android-tak: $top"
 
           # shellcheck disable=SC2016 # de backticks horen bij sed
+          # Alleen de zin uit hoofdstuk 6; elders in PLAN.md komt "iOS-stand" ook voor.
           stand=$(git show "origin/$top:android/PLAN.md" \
-            | sed -n 's/.*iOS-stand `\([0-9a-f]\{7,\}\)`.*/\1/p' | head -n 1)
+            | sed -n 's/.*De Android-versie gaat uit van de iOS-stand `\([0-9a-f]\{7,\}\)`.*/\1/p' | head -n 1)
           if [ -z "$stand" ]; then
             echo "::error::Geen iOS-stand gevonden in android/PLAN.md op $top."
             exit 1
