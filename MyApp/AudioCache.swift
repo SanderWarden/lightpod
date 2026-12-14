@@ -20,17 +20,6 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
     private(set) var follows: [FollowedPodcast] = []
     private(set) var archiveVersion = 0
     let archive: EpisodeArchive
-    @ObservationIgnored private var pendingCovers = Set<URL>()
-    private(set) var availableCovers = Set<String>()
-
-    func prepareCover(_ url: URL?) {
-        guard let url, pendingCovers.insert(url).inserted else { return }
-        Task {
-            defer { pendingCovers.remove(url) }
-            if let file = await Catalog.thumbnail(url) { availableCovers.insert(file) }
-        }
-    }
-
     private(set) var saved: [Episode] = []
     private(set) var playlist: [Episode] = []
     private var downloadsByFeed: [URL: [Episode]] = [:]
@@ -147,6 +136,12 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
 
     private var refreshTask: Task<Void, Never>?
 
+    func pullToRefresh() async {
+        guard !follows.isEmpty else { return }
+        if refreshTask == nil { toggleRefresh() }
+        await refreshTask?.value
+    }
+
     func toggleRefresh() {
         if let refreshTask {
             refreshTask.cancel()
@@ -198,7 +193,6 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
                 if result.failed { message = "Couldn’t refresh episodes for \(result.podcast.title)." }
                 if let feed = result.feed {
                     batches.append((url, feed))
-                    if !Task.isCancelled { prepareCover(feed.cover) }
                 }
                 if batches.count == 5 {
                     await commitRefresh(batches)

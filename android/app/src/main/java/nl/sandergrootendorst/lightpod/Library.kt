@@ -415,7 +415,6 @@ class Library(
             if (result.failed) message = Message.RefreshFailed(result.podcast.title)
             result.feed?.let {
                 batches.add(url to it)
-                if (!stop.isCancelled) prepareCover(it.cover)
             }
             if (batches.size == 5) {
                 commitRefresh(batches.toList())

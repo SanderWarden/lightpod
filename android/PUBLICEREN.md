@@ -51,7 +51,7 @@ Upload het AAB-bestand zelf in de Play Console (eerst naar **Testen → Gesloten
 - **Volledige beschrijving** (hooguit 4000 tekens): letterlijk de tekst uit `AppStore/en-US/description.txt`. Die klopt ook voor Android: je kiest zelf wanneer je ververst en wat je downloadt, en Lightpod onthoudt waar je was.
 - **Categorie**: Music & Audio (of: Muziek en audio).
 - **Contact**: `hello@lightpod.nl` (staat ook in het privacybeleid).
-- **Privacybeleid**: Google Play vraagt een openbare link. `PRIVACY.md` staat in deze openbare repository; een eigen pagina op lightpod.nl is netter. Sander kiest.
+- **Privacybeleid**: https://github.com/SanderWarden/lightpod/blob/main/PRIVACY.md
 
 ## 5. Formulier "Data safety" (Gegevensveiligheid)
 
@@ -65,19 +65,19 @@ Google rekent alles wat de app van het toestel stuurt als "verzameld", ook als h
 | Tijdelijk verwerkt (ephemeral)? | **Nee** | Lightpod bewaart het niet, maar Apple mogelijk wel. Voorzichtig antwoorden. |
 | Verplicht of optioneel? | **Optioneel** | Je kunt ook een RSS-link plakken of niets zoeken. |
 | Doel | **App-functionaliteit** | Alleen om podcasts te vinden. |
-| Versleuteld tijdens verzending? | **Ja** | De zoekopdracht gaat via https. |
+| Versleuteld tijdens verzending? | **Te bevestigen voor alle verbindingen** | De zoekopdracht gebruikt HTTPS. Controleer ook RSS, audio en doorverwijzingen op het uiteindelijke toestel voordat je dit app-breed bevestigt. |
 | Kunnen gebruikers verwijdering aanvragen? | **Nee / niet van toepassing** | Er is geen account en de maker bewaart niets. Lokale gegevens gaan weg bij verwijderen van de app. |
 | Account aanmaken? | **Nee** | |
 | Locatie, contacten, identificatoren, analytics, advertenties, crashrapporten | **Nee** | Niets daarvan zit in de app. |
 
-Feeds, hoesjes en audio komen van de servers van de podcastmakers. Daarbij gaan je IP-adres en de gevraagde link mee, zoals bij elke webpagina; dat valt bij Google niet onder een gegevenstype dat je moet opgeven. Het privacybeleid noemt het wel.
+Feeds en audio komen van de servers van de podcastmakers. Daarbij gaan je IP-adres en de gevraagde link mee, zoals bij elke webpagina; controleer ook of een dienst deze gegevens gebruikt om een apparaat of gebruiker te identificeren. Het privacybeleid noemt het wel.
 
 Twijfelgeval voor Sander: sommige ontwikkelaars geven bij zoeken in een externe directory "niet verzameld" op, omdat de maker er niets van ontvangt. De strengere lezing hierboven is veiliger bij een controle door Google.
 
 ## 6. Afbeeldingen
 
 - **Icoon 512 × 512 px** (32-bits PNG): `store/icon-512.png`, gemaakt uit `lightpod.svg`. Google maakt de hoeken zelf rond.
-- **Feature graphic 1024 × 500 px** (verplicht): nog te maken. Voorstel: het icoon links op `#0F3230` met "Lightpod" in wit. Geen tekst als "gratis" of "nummer 1" (mag niet van Google).
+- **Feature graphic 1024 × 500 px** (verplicht): `store/feature-graphic.png`, met het icoon en de naam Lightpod. Geen tekst als "gratis" of "nummer 1" (mag niet van Google).
 - **Telefoonscreenshots** (minstens 2, hooguit 8; verhouding 9:16, bijvoorbeeld 1080 × 1920 of een gewone schermafbeelding van een moderne telefoon). Voorstel, met dezelfde podcasts als de App Store-screenshots:
   1. Episodes met Recent Episodes en de minispeler onderaan;
   2. een podcastpagina met "Downloaded (n)" en een afspelende aflevering;
@@ -95,16 +95,12 @@ Twijfelgeval voor Sander: sommige ontwikkelaars geven bij zoeken in een externe 
 - **targetSdk**: Google Play eist sinds 31 augustus 2026 Android 16 (API 36) voor nieuwe apps en updates. Lightpod heeft `targetSdk = 36`: dat klopt.
 - **Gesloten test**: zie hieronder.
 
-## 8. Voorstel voor PRIVACY.md (Sander beslist; dit bestand is niet aangepast)
-
-Onder "Your choices", na "Device backups are managed through your device settings.":
-
-> On Android, the device backup includes your followed podcasts, playlist, listening positions and settings, but not downloaded episodes or artwork.
+Zie [de instructies van Google voor Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) en [de voorwaarden voor de gesloten test](https://support.google.com/googleplay/android-developer/answer/14151465). De accounthouder bevestigt de uiteindelijke antwoorden in Play Console.
 
 ## 9. Open punten
 
 1. **Soort Play-account.** Persoonlijk account aangemaakt na 13 november 2023? Dan eist Google eerst een gesloten test met minstens **12 testers, 14 dagen** achter elkaar ingeschreven, voordat je productietoegang kunt aanvragen. Organisatie-account of ouder persoonlijk account: die eis geldt niet.
 2. **Licentie** voor de repository en afspraken over de Android-code.
-3. **Privacybeleid-link** en de zin over Android-back-ups (hoofdstuk 8).
-4. **Feature graphic en screenshots** maken.
+3. **Privacybeleid**: gebruik de link uit hoofdstuk 4.
+4. **Screenshots** controleren voor publicatie.
 5. De **Data safety**-lezing (hoofdstuk 5) bevestigen.

@@ -36,6 +36,9 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      - name: Unittests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
       - name: Uploadsleutel klaarzetten
         env:
           KEYSTORE_BASE64: ${{ secrets.LIGHTPOD_UPLOAD_KEYSTORE_BASE64 }}
@@ -50,9 +53,6 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
           echo "LIGHTPOD_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
 
-      - name: Unittests
-        run: ./gradlew --no-daemon testReleaseUnitTest
-
       - name: Release-bestand (AAB) bouwen
         env:
           LIGHTPOD_UPLOAD_STORE_PASSWORD: ${{ secrets.LIGHTPOD_UPLOAD_STORE_PASSWORD }}
@@ -62,7 +62,10 @@ jobs:
 
       - name: Controleren dat het bestand ondertekend is
         run: |
-          jarsigner -verify app/build/outputs/bundle/release/app-release.aab > /dev/null
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$bundle"
+          keytool -printcert -jarfile "$bundle" -rfc > "$RUNNER_TEMP/bundle-cert.pem"
+          openssl x509 -in "$RUNNER_TEMP/bundle-cert.pem" -noout -fingerprint -sha256
           echo "Ondertekend."
 
       - name: Uploadsleutel weghalen

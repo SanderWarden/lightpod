@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -71,6 +73,7 @@ private class RecentRows {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Unit) {
     val recent = remember { RecentRows() }
@@ -88,99 +91,105 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
         }
     }
 
-    LazyColumn(
+    PullToRefreshBox(
+        isRefreshing = library.refreshing,
+        onRefresh = { if (showsRecent && !library.refreshing) library.toggleRefresh() },
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.recent_episodes),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
-                IconButton(
-                    onClick = { library.toggleRefresh() },
-                    enabled = library.refreshing || library.follows.isNotEmpty(),
-                    colors = IconButtonDefaults.iconButtonColors(
-                        containerColor = secondary(0.12f),
-                        contentColor = MaterialTheme.colorScheme.onBackground,
-                        disabledContainerColor = secondary(0.06f),
-                    ),
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh, contentDescription = label)
-                }
-            }
-        }
-        if (library.refreshing) {
-            item { Progress(stringResource(R.string.checking_for_new_episodes)) }
-        }
-        if (!library.isLoaded) {
-            item { Progress(stringResource(R.string.loading_library)) }
-        } else if (library.follows.isEmpty()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             item {
-                Text(stringResource(R.string.not_following_yet), color = Secondary, modifier = Modifier.content())
-            }
-            item {
-                Row(Modifier.content()) {
-                    FilledTonalButton(
-                        onClick = onAddPodcasts,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = secondary(0.15f),
-                            contentColor = Mint,
+                Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.recent_episodes),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
+                    IconButton(
+                        onClick = { library.toggleRefresh() },
+                        enabled = library.refreshing || library.follows.isNotEmpty(),
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = secondary(0.12f),
+                            contentColor = MaterialTheme.colorScheme.onBackground,
+                            disabledContainerColor = secondary(0.06f),
                         ),
+                        modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.add_podcasts))
+                        Icon(if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh, contentDescription = label)
                     }
                 }
             }
-        } else {
-            items(recent.rows) { episode ->
-                Column(Modifier.content()) {
-                    EpisodeRow(episode, playback, library, select = playback::select)
-                    HorizontalDivider(Modifier.padding(top = 8.dp))
-                }
+            if (library.refreshing) {
+                item { Progress(stringResource(R.string.checking_for_new_episodes)) }
             }
-            if (recent.more) {
+            if (!library.isLoaded) {
+                item { Progress(stringResource(R.string.loading_library)) }
+            } else if (library.follows.isEmpty()) {
+                item {
+                    Text(stringResource(R.string.not_following_yet), color = Secondary, modifier = Modifier.content())
+                }
                 item {
                     Row(Modifier.content()) {
-                        TextButton(
-                            onClick = { recent.pages += 1 },
-                            enabled = recent.pages <= (recent.rows.size + 49) / 50,
-                            colors = ButtonDefaults.textButtonColors(contentColor = Mint),
-                        ) { Text(stringResource(R.string.show_more_episodes)) }
+                        FilledTonalButton(
+                            onClick = onAddPodcasts,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = secondary(0.15f),
+                                contentColor = Mint,
+                            ),
+                        ) {
+                            Icon(LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.add_podcasts))
+                        }
                     }
                 }
-            } else if (recent.rows.isEmpty()) {
-                item { Text(stringResource(R.string.recent_empty), color = Secondary, modifier = Modifier.content()) }
+            } else {
+                items(recent.rows) { episode ->
+                    Column(Modifier.content()) {
+                        EpisodeRow(episode, playback, library, select = playback::select)
+                        HorizontalDivider(Modifier.padding(top = 8.dp))
+                    }
+                }
+                if (recent.more) {
+                    item {
+                        Row(Modifier.content()) {
+                            TextButton(
+                                onClick = { recent.pages += 1 },
+                                enabled = recent.pages <= (recent.rows.size + 49) / 50,
+                                colors = ButtonDefaults.textButtonColors(contentColor = Mint),
+                            ) { Text(stringResource(R.string.show_more_episodes)) }
+                        }
+                    }
+                } else if (recent.rows.isEmpty()) {
+                    item { Text(stringResource(R.string.recent_empty), color = Secondary, modifier = Modifier.content()) }
+                }
             }
-        }
-        // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
-        if (library.saved.isNotEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.downloads),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.content().padding(top = 16.dp),
-                )
+            // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
+            if (library.saved.isNotEmpty()) {
+                item {
+                    Text(
+                        stringResource(R.string.downloads),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.content().padding(top = 16.dp),
+                    )
+                }
+                items(library.saved, key = { "download:" + it.id }) { episode ->
+                    Box(Modifier.content().padding(vertical = 8.dp)) { EpisodeRow(episode, playback, library, select = playback::select) }
+                }
             }
-            items(library.saved, key = { "download:" + it.id }) { episode ->
-                Box(Modifier.content().padding(vertical = 8.dp)) { EpisodeRow(episode, playback, library, select = playback::select) }
+            library.message?.let { message ->
+                item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
             }
-        }
-        library.message?.let { message ->
-            item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
-        }
-        playback.message?.let { message ->
-            item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
+            playback.message?.let { message ->
+                item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
+            }
         }
     }
 }
