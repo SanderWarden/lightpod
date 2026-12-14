@@ -218,55 +218,7 @@ struct ContentView: View {
     }
 
     private var episodes: some View {
-        GeometryReader { geometry in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    if library.isLoaded && library.follows.isEmpty {
-                        addPodcastsInvitation
-                    } else {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Recent Episodes").font(.title2.bold())
-                            Spacer()
-                            Button {
-                                library.toggleRefresh()
-                            } label: {
-                                Image(systemName: library.refreshing ? "stop.fill" : "arrow.clockwise")
-                                    .font(.headline)
-                                    .frame(width: 44, height: 44)
-                                    .background(.secondary.opacity(0.12), in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(library.refreshing ? "Stop refreshing" : "Check for new episodes")
-                            .help(library.refreshing ? "Stop refreshing" : "Check for new episodes")
-                            .disabled(!library.refreshing && library.follows.isEmpty)
-                        }
-                        if library.refreshing { ProgressView("Checking for new episodes…") }
-                        if library.isLoaded {
-                            RecentRows(library: library, playback: playback, date: listDate)
-                        } else { ProgressView("Loading library…") }
-                    }
-                    }
-                    let downloads = library.saved
-                    if !downloads.isEmpty {
-                        Text("Downloads").font(.title2.bold())
-                        ForEach(downloads) { episode in
-                            EpisodeRow(playback: playback, episode: episode, library: library) { selected in
-                                playback.select(selected) { [library] current in
-                                    Playback.successor(of: current, in: library.saved)
-                                }
-                            }
-                        }
-                    }
-                    if let message = library.message { Text(message).foregroundStyle(.secondary) }
-                    if let message = playback.message { Text(message).foregroundStyle(.secondary) }
-                }
-                .frame(maxWidth: 520)
-                .padding(24)
-                .frame(maxWidth: .infinity, minHeight: library.isLoaded && library.follows.isEmpty && library.saved.isEmpty ? geometry.size.height : nil)
-            }
-            .refreshable { await library.pullToRefresh() }
-        }
+        EpisodesList(library: library, playback: playback, date: listDate) { addPodcastsInvitation }
     }
 
     private var podcasts: some View {
@@ -274,10 +226,11 @@ struct ContentView: View {
     }
 }
 
-private struct RecentRows: View {
+private struct EpisodesList<Invitation: View>: View {
     let library: Library
     let playback: Playback
     let date: Date
+    @ViewBuilder let invitation: () -> Invitation
     @State private var rows: [Episode] = []
     @State private var more = false
     @State private var pages = 1
@@ -286,28 +239,84 @@ private struct RecentRows: View {
         let version: Int
         let date: Date
         let history: Int
+        let hasFollows: Bool
     }
 
     var body: some View {
-        let query = Query(version: library.archiveVersion, date: date, history: playback.historyVersion)
-        LazyVStack(alignment: .leading, spacing: 8) {
-            ForEach(rows) { episode in
-                EpisodeRow(playback: playback, episode: episode, library: library) { selected in
-                    playback.select(selected) { [archive = library.archive, date] current in
-                        try await archive.recent(now: date, limit: 1, after: current).first
+        let query = Query(version: library.archiveVersion, date: date, history: playback.historyVersion, hasFollows: library.isLoaded && !library.follows.isEmpty)
+        List {
+            if library.isLoaded && library.follows.isEmpty {
+                if !library.saved.isEmpty { invitation() }
+            } else {
+                HStack {
+                    Text("Recent Episodes").font(.title2.bold())
+                    Spacer()
+                    Button {
+                        library.toggleRefresh()
+                    } label: {
+                        Image(systemName: library.refreshing ? "stop.fill" : "arrow.clockwise")
+                            .font(.headline)
+                            .frame(width: 44, height: 44)
+                            .background(.secondary.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(library.refreshing ? "Stop refreshing" : "Check for new episodes")
+                    .help(library.refreshing ? "Stop refreshing" : "Check for new episodes")
+                    .disabled(!library.refreshing && library.follows.isEmpty)
+                }
+                if library.refreshing { ProgressView("Checking for new episodes…") }
+                if library.isLoaded {
+                    ForEach(rows) { episode in
+                        EpisodeRow(removeRecent: { playback.removeFromRecent(episode) }, playback: playback, episode: episode, library: library) { selected in
+                            playback.select(selected) { [archive = library.archive, date] current in
+                                try await archive.recent(now: date, limit: 1, after: current).first
+                            }
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { playback.removeFromRecent(episode) } label: {
+                                Label("Remove from recent episodes", systemImage: "trash")
+                            }
+                        }
+                    }
+                    if more {
+                        Button("Show More Episodes") { pages += 1 }
+                            .disabled(pages > (rows.count + 49) / 50)
+                    } else if rows.isEmpty {
+                        Text("Episodes from podcasts you follow appear here.").foregroundStyle(.secondary)
+                    }
+                } else { ProgressView("Loading library…") }
+            }
+            let downloads = library.saved
+            if !downloads.isEmpty {
+                Text("Downloads").font(.title2.bold())
+                ForEach(downloads) { episode in
+                    EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                        playback.select(selected) { [library] current in
+                            Playback.successor(of: current, in: library.saved)
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { Task { await library.remove(episode) } } label: {
+                            Label("Remove download", systemImage: "trash")
+                        }
                     }
                 }
-                Divider()
             }
-            if more {
-                Button("Show More Episodes") { pages += 1 }
-                    .disabled(pages > (rows.count + 49) / 50)
-            } else if rows.isEmpty {
-                Text("Episodes from podcasts you follow appear here.").foregroundStyle(.secondary)
+            if let message = library.message { Text(message).foregroundStyle(.secondary) }
+            if let message = playback.message { Text(message).foregroundStyle(.secondary) }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if library.isLoaded && library.follows.isEmpty && library.saved.isEmpty {
+                invitation()
             }
         }
+        .frame(maxWidth: 568)
+        .frame(maxWidth: .infinity)
+        .refreshable { await library.pullToRefresh() }
         .task(id: query) {
             pages = 1
+            guard query.hasFollows else { rows = []; more = false; return }
             await load(query, page: 1)
         }
         .task(id: pages) {
@@ -346,6 +355,7 @@ private struct ListenButton: ButtonStyle {
 private struct EpisodeRow: View {
     var podcastDetail = false
     var inPlaylist = false
+    var removeRecent: (() -> Void)?
     let playback: Playback
     private var isActive: Bool { playback.active && playback.episode?.id == episode.id }
     let episode: Episode
@@ -433,11 +443,14 @@ private struct EpisodeRow: View {
                 .accessibilityLabel("Download episode")
                 .disabled(library.busy.contains(episode.id))
             }
-            Button { Task { await library.remove(episode) } } label: {
+            Button {
+                if let removeRecent { removeRecent() }
+                else { Task { await library.remove(episode) } }
+            } label: {
                 Image(systemName: "trash").frame(width: 44, height: 44)
             }
-            .disabled(!saved)
-            .accessibilityLabel("Remove download")
+            .disabled(removeRecent == nil && !saved)
+            .accessibilityLabel(removeRecent == nil ? "Remove download" : "Remove from recent episodes")
         }
     }
 }

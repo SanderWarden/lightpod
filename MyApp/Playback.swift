@@ -115,6 +115,7 @@ import os
         command(center.skipBackwardCommand) { $0.rewind() }
         observe(AVPlayerItem.didPlayToEndTimeNotification) { model, note in
             guard note.object as? AVPlayerItem === model.player.currentItem else { return }
+            if let finished = model.episode { model.removeFromRecent(finished) }
             model.pause()
             model.seek(0)
             model.unload()
@@ -191,6 +192,12 @@ import os
             save()
         }
         play()
+    }
+
+    func removeFromRecent(_ episode: Episode) {
+        enqueueHistory { [weak self] archive in
+            if try await archive.hideFromRecent(episode.id) { self?.historyVersion += 1 }
+        }
     }
 
     private func markListened(_ episode: Episode) {

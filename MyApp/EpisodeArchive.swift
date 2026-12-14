@@ -74,6 +74,7 @@ actor EpisodeArchive {
         CREATE INDEX IF NOT EXISTS recent_cursor ON episodes((-published),audio,feed);
         CREATE TABLE IF NOT EXISTS validators(feed TEXT PRIMARY KEY REFERENCES podcasts(feed) ON DELETE CASCADE, etag TEXT, modified TEXT);
         CREATE INDEX IF NOT EXISTS episode_page ON episodes(feed,published DESC,audio DESC);
+        CREATE TABLE IF NOT EXISTS hidden_recent(audio TEXT PRIMARY KEY) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS history(audio TEXT PRIMARY KEY, position REAL NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS expires_index ON episodes(expires,audio);
         CREATE INDEX IF NOT EXISTS heard_index ON history(audio) WHERE heard=1;
@@ -180,6 +181,14 @@ actor EpisodeArchive {
         try write.bind([url.absoluteString, String(position)])
         try write.step()
         return Int(sqlite3_changes(db))
+    }
+
+    func hideFromRecent(_ url: URL) throws -> Bool {
+        let db = try database()
+        let insert = try Statement(db, "INSERT OR IGNORE INTO hidden_recent(audio) VALUES(?)")
+        try insert.bind([url.absoluteString])
+        try insert.step()
+        return sqlite3_changes(db) == 1
     }
 
     func markHeard(_ url: URL) throws -> Bool {
@@ -357,6 +366,7 @@ actor EpisodeArchive {
             SELECT episodes.payload FROM episodes
             LEFT JOIN history ON history.audio=episodes.audio
             WHERE \(candidates) (episodes.expires>? OR history.heard=1) \(seek)
+            AND NOT EXISTS (SELECT 1 FROM hidden_recent WHERE audio=episodes.audio)
             AND episodes.rowid=(SELECT e.rowid FROM episodes e WHERE e.audio=episodes.audio
                 AND (e.expires>? OR history.heard=1) ORDER BY e.published DESC,e.feed LIMIT 1)
             ORDER BY -episodes.published,episodes.audio,episodes.feed LIMIT ?
