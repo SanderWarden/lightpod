@@ -1,6 +1,10 @@
 package nl.sandergrootendorst.lightpod.ui
 
-import androidx.activity.compose.BackHandler
+import android.animation.ValueAnimator
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -72,9 +76,21 @@ fun LightpodApp(library: Library, playback: Playback) {
 
         // Android-terugknop: op een podcastpagina terug naar de lijst; op een ander tabblad
         // eerst terug naar Episodes; op Episodes sluit de app.
-        BackHandler(enabled = destination != Destination.Episodes) {
-            if (destination == Destination.Podcasts && catalog.feedTitle != null) catalog.back()
-            else select(Destination.Episodes)
+        var backProgress by remember { mutableFloatStateOf(0f) }
+        PredictiveBackHandler(enabled = destination != Destination.Episodes) { events ->
+            val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+            try {
+                events.collect { event ->
+                    if (motionEnabled) {
+                        val direction = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1
+                        backProgress = direction * event.progress
+                    }
+                }
+                if (destination == Destination.Podcasts && catalog.feedTitle != null) catalog.back()
+                else select(Destination.Episodes)
+            } finally {
+                backProgress = 0f
+            }
         }
 
         Column(
@@ -92,7 +108,7 @@ fun LightpodApp(library: Library, playback: Playback) {
                     }
                 }
                 HorizontalDivider()
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().graphicsLayer { translationX = backProgress * 36.dp.toPx() }) {
                     when {
                         destination == Destination.Episodes ->
                             EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })

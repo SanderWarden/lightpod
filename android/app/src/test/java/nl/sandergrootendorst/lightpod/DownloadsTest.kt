@@ -42,6 +42,16 @@ class DownloadsTest {
             requests.incrementAndGet()
             val path = exchange.requestURI.path
             when {
+                path == "/old-feed" -> {
+                    exchange.responseHeaders.add("Location", "/shows/feed.xml")
+                    exchange.sendResponseHeaders(308, -1)
+                    exchange.close()
+                }
+                path == "/shows/feed.xml" -> {
+                    val feed = """<rss><channel><title>Test</title><item><title>Episode</title><enclosure url="ep.mp3" type="audio/mpeg"/></item></channel></rss>""".toByteArray()
+                    exchange.sendResponseHeaders(200, feed.size.toLong())
+                    exchange.responseBody.use { it.write(feed) }
+                }
                 path.startsWith("/audio/") -> {
                     exchange.sendResponseHeaders(200, audio.size.toLong())
                     exchange.responseBody.use { it.write(audio) }
@@ -97,6 +107,11 @@ class DownloadsTest {
 
     private fun leftovers(): List<String> = downloads.directory.parentFile!!.walk()
         .filter { it.isFile && it.parentFile != downloads.directory }.map { it.name }.toList()
+
+    @Test
+    fun redirectedFeedResolvesAudioAgainstItsFinalUrl() = runBlocking {
+        assertEquals("$base/shows/ep.mp3", Catalog.episodes("$base/old-feed")?.episodes?.single()?.url)
+    }
 
     // De bestandsnaam
 
