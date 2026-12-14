@@ -10,7 +10,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Zonder gevolgde podcasts: "You’re not following any podcasts yet." en de knop "Add podcasts" naar Podcasts. | Hetzelfde. | = | |
 | Recent Episodes: nieuwste eerst, 50 per keer, "Show More Episodes". | Hetzelfde. | = | |
 | Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
-| Verversknop alleen op verzoek; tijdens verversen een stopknop. | Hetzelfde. | = | |
+| Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
 | Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
 | Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
 
@@ -70,7 +70,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 |---|---|---|---|
 | RSS: hooguit 150, dubbele audiolinks weg, herkenning op link of guid, hoesje uit `itunes:image` of `image/url`. | Hetzelfde. | = | |
 | Verversen: 3 tegelijk, 1 per server, 304, groepjes van 5. | Hetzelfde. | = | |
-| Hoesjes: 2 MB, 160 px, PNG in de cache. | Hetzelfde. Op beide worden ze nergens getoond (zie PR van fase 4). | = | |
+| Tijdens verversen of openen worden geen hoesjes opgehaald. | Hetzelfde. | = | |
 | Downloads: SHA-256 van de link, niet in de back-up. | Hetzelfde. | = | |
 | Eén SQLite-database met dezelfde tabellen. | Hetzelfde; UPSERT omgeschreven voor Android 8. | ≈ | |
 | Back-up: database en instellingen wel, downloads niet. | Hetzelfde (`data_extraction_rules.xml`). | = | |
