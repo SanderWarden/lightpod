@@ -4,7 +4,7 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .tint(.mint)
+                .tint(Color.lightpodAccent)
                 .preferredColorScheme(.dark)
         }
     }
