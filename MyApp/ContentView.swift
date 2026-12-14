@@ -224,6 +224,7 @@ struct ContentView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
+            .refreshable { await library.pullToRefresh() }
         }
     }
 
@@ -414,9 +415,9 @@ private struct CatalogView: View {
     let select: (Episode) -> Void
 
     var body: some View {
-        ScrollView {
+        NavigationStack {
+            ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                if feedTitle == nil {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -446,67 +447,12 @@ private struct CatalogView: View {
                         .padding(12)
                         .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
                     }
+                if feedTitle == nil {
+                    if loading { ProgressView("Loading…") }
+                    if let message { Text(message).foregroundStyle(.secondary) }
+                    if let error = library.message { Text(error).foregroundStyle(.secondary) }
                 }
-                if let feedURL, let feedTitle {
-                    let title = episodes.first?.show ?? feedTitle
-                    let following = library.follows.contains { $0.url == feedURL }
-                    VStack(alignment: .leading, spacing: 16) {
-                        Button {
-                            request?.cancel()
-                            self.feedTitle = nil
-                            self.feedURL = nil
-                            message = nil
-                            loading = false
-                        } label: {
-                            Label("Back", systemImage: "chevron.left")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 44)
-                                .foregroundStyle(.white)
-                                .background(.white.opacity(0.13), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        Text(title.isEmpty ? feedTitle : title)
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        if !episodes.isEmpty || following {
-                            Button {
-                                Task { await library.toggle(feedURL, title: title, episodes: episodes, validators: validators) }
-                            } label: {
-                                Label(following ? "Unfollow" : "Follow", systemImage: following ? "checkmark" : "plus")
-                                    .font(.headline)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 44)
-                                    .foregroundStyle(.black)
-                                    .background(.mint, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let error = library.message { Text(error).foregroundStyle(.secondary) }
-                if loading { ProgressView("Loading…").padding() }
-                if let message { Text(message).foregroundStyle(.secondary).padding() }
-                    if let feedTitle {
-                        let showName = episodes.first?.show ?? feedTitle
-                        let downloads = library.downloads(for: feedURL, name: showName, episodes: episodes)
-                        if !downloads.isEmpty {
-                            Picker("Show episodes", selection: $downloadsOnly) {
-                                Text("All Episodes").tag(false)
-                                Text("Downloaded (\(downloads.count))").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
-                        ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
-                            EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
-                        }
-                        if moreEpisodes, !downloadsOnly, let feedURL {
-                            Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
-                                .disabled(loading)
-                        }
-                    } else if embedded && shows.isEmpty && !loading && message == nil {
+                    if embedded && shows.isEmpty && !loading && message == nil {
                         Text("Following").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                             if library.follows.isEmpty {
                                 VStack(spacing: 12) {
@@ -560,7 +506,72 @@ private struct CatalogView: View {
                 .padding(24)
                 .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            .navigationDestination(isPresented: Binding(
+                get: { feedTitle != nil },
+                set: { showing in
+                    if !showing {
+                        request?.cancel()
+                        feedTitle = nil
+                        feedURL = nil
+                        loading = false
+                        message = nil
+                    }
+                }
+            )) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                if let feedURL, let feedTitle {
+                    let title = episodes.first?.show ?? feedTitle
+                    let following = library.follows.contains { $0.url == feedURL }
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(title.isEmpty ? feedTitle : title)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        if !episodes.isEmpty || following {
+                            Button {
+                                Task { await library.toggle(feedURL, title: title, episodes: episodes, validators: validators) }
+                            } label: {
+                                Label(following ? "Unfollow" : "Follow", systemImage: following ? "checkmark" : "plus")
+                                    .font(.headline)
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: 44)
+                                    .foregroundStyle(.black)
+                                    .background(.mint, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let error = library.message { Text(error).foregroundStyle(.secondary) }
+                if loading { ProgressView("Loading…").padding() }
+                if let message { Text(message).foregroundStyle(.secondary).padding() }
+                    if let feedTitle {
+                        let showName = episodes.first?.show ?? feedTitle
+                        let downloads = library.downloads(for: feedURL, name: showName, episodes: episodes)
+                        if !downloads.isEmpty {
+                            Picker("Show episodes", selection: $downloadsOnly) {
+                                Text("All Episodes").tag(false)
+                                Text("Downloaded (\(downloads.count))").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        if !episodes.isEmpty { Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
+                        ForEach(downloadsOnly && !downloads.isEmpty ? downloads : episodes) { episode in
+                            EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library, select: select)
+                        }
+                        if moreEpisodes, !downloadsOnly, let feedURL {
+                            Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
+                                .disabled(loading)
+                        }
+                    }
+                    }
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
         .toolbar {
             if !embedded {
                 ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } }
@@ -618,7 +629,6 @@ private struct CatalogView: View {
             try Task.checkCancellation()
             validators = found.validators
             episodes = found.episodes
-            library.prepareCover(found.cover)
             if episodes.isEmpty { message = "This feed has no audio episodes." }
         }
     }

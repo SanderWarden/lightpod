@@ -120,7 +120,7 @@ object Catalog {
                 status = status,
                 sent = validators,
                 received = FeedValidators(connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified")),
-                base = url,
+                base = connection.url.toString(),
                 body = { connection.inputStream },
             )
         }
@@ -172,11 +172,10 @@ object Catalog {
         connection.inputStream.use { input -> file.outputStream().use { input.copyTo(it, 64 * 1024) } }
     }
 
-    /**
-     * Zoals [request], maar volgt doorverwijzingen ook van http naar https en terug, zoals URLSession
-     * op iOS doet (HttpURLConnection doet dat zelf niet). Hooguit 10 keer.
-     */
     private suspend fun <T> transfer(url: String, read: (HttpURLConnection) -> T): T =
+        request(url, FeedValidators(), read)
+
+    private suspend fun <T> request(url: String, validators: FeedValidators, read: (HttpURLConnection) -> T): T =
         withContext(Dispatchers.IO) {
             val current = AtomicReference<HttpURLConnection?>(null)
             val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -198,11 +197,14 @@ object Catalog {
                     connection.connectTimeout = 60_000
                     connection.readTimeout = 60_000
                     connection.setRequestProperty("User-Agent", USER_AGENT)
+                    validators.etag?.let { connection.setRequestProperty("If-None-Match", it) }
+                    validators.modified?.let { connection.setRequestProperty("If-Modified-Since", it) }
                     val status = connection.responseCode
-                    val location = if (status in 300..399) connection.getHeaderField("Location") else null
+                    val location = if (status in setOf(301, 302, 303, 307, 308)) connection.getHeaderField("Location") else null
                     if (location == null || hops == 10) return@withContext read(connection)
                     val next = URL(link, location)
                     if (next.protocol != "http" && next.protocol != "https") throw IOException("Unsupported redirect")
+                    if (link.protocol == "https" && next.protocol == "http") throw IOException("Insecure redirect")
                     connection.disconnect()
                     link = next
                     hops += 1
@@ -215,30 +217,7 @@ object Catalog {
             }
         }
 
-    // HttpURLConnection reageert zelf niet op het stoppen van een coroutine. Daarom verbreekt een
-    // wachter de verbinding zodra het verzoek wordt afgebroken (bijvoorbeeld met de stopknop).
-    private suspend fun <T> request(url: String, validators: FeedValidators, read: (HttpURLConnection) -> T): T =
-        withContext(Dispatchers.IO) {
-            val connection = URL(url).openConnection() as HttpURLConnection
-            connection.useCaches = false
-            connection.connectTimeout = 60_000
-            connection.readTimeout = 60_000
-            connection.setRequestProperty("User-Agent", USER_AGENT)
-            validators.etag?.let { connection.setRequestProperty("If-None-Match", it) }
-            validators.modified?.let { connection.setRequestProperty("If-Modified-Since", it) }
-            val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    awaitCancellation()
-                } finally {
-                    connection.disconnect()
-                }
-            }
-            try {
-                read(connection)
-            } finally {
-                watcher.cancel()
-            }
-        }
+
 }
 
 /**

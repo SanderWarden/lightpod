@@ -139,7 +139,6 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
             val found = Catalog.episodes(url) ?: throw IllegalStateException("No feed")
             validators = found.validators
             episodes = found.episodes
-            library.prepareCover(found.cover)
             if (episodes.isEmpty()) message = R.string.feed_has_no_audio
         }
     }
