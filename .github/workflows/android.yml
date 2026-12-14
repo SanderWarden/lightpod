@@ -44,6 +44,21 @@ jobs:
           java-version: "17"
           cache: gradle
 
+      # Een vaste testsleutel uit een GitHub-secret, als Sander die heeft aangemaakt (android/README.md).
+      # Dan installeert een nieuwe test-APK over de oude heen en blijven je gegevens bewaard.
+      # Zonder secret maakt Gradle per build een nieuwe sleutel, en moet de oude app eerst weg.
+      - name: Vaste testsleutel klaarzetten (als die er is)
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.LIGHTPOD_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$DEBUG_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+            echo "Vaste testsleutel gebruikt."
+          else
+            echo "Geen vaste testsleutel: deze test-APK krijgt een nieuwe sleutel."
+          fi
+
       - name: Unittests
         run: ./gradlew --no-daemon testDebugUnitTest
 

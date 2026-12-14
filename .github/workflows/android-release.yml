@@ -1,0 +1,78 @@
+# Bouwt een ondertekend release-bestand (AAB) van de Android-app voor Google Play.
+# Draait alleen met de hand (Actions → Android release → Run workflow) en uploadt NIETS naar
+# Google Play: dat doet Sander zelf in de Play Console. De uploadsleutel staat alleen in
+# GitHub-secrets (zie android/PUBLICEREN.md) en komt nooit in de code of in de logs.
+name: Android release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      # Zie android.yml: gewone git clone, omdat deze repository het SHA-256-formaat gebruikt.
+      - name: Code ophalen
+        working-directory: ${{ github.workspace }}
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          git clone --no-checkout --depth 1 "https://github.com/$REPO.git" .
+          git fetch --depth 1 origin "$REF"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Uploadsleutel klaarzetten
+        env:
+          KEYSTORE_BASE64: ${{ secrets.LIGHTPOD_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.LIGHTPOD_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LIGHTPOD_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.LIGHTPOD_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::De uploadsleutel ontbreekt. Maak de vier secrets aan zoals beschreven in android/PUBLICEREN.md."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          echo "LIGHTPOD_UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Unittests
+        run: ./gradlew --no-daemon testReleaseUnitTest
+
+      - name: Release-bestand (AAB) bouwen
+        env:
+          LIGHTPOD_UPLOAD_STORE_PASSWORD: ${{ secrets.LIGHTPOD_UPLOAD_STORE_PASSWORD }}
+          LIGHTPOD_UPLOAD_KEY_ALIAS: ${{ secrets.LIGHTPOD_UPLOAD_KEY_ALIAS }}
+          LIGHTPOD_UPLOAD_KEY_PASSWORD: ${{ secrets.LIGHTPOD_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon bundleRelease
+
+      - name: Controleren dat het bestand ondertekend is
+        run: |
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab > /dev/null
+          echo "Ondertekend."
+
+      - name: Uploadsleutel weghalen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Release-bestand bewaren
+        uses: actions/upload-artifact@v5
+        with:
+          name: lightpod-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
