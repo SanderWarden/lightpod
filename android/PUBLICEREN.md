@@ -102,5 +102,5 @@ Zie [de instructies van Google voor Data safety](https://support.google.com/goog
 1. **Soort Play-account.** Persoonlijk account aangemaakt na 13 november 2023? Dan eist Google eerst een gesloten test met minstens **12 testers, 14 dagen** achter elkaar ingeschreven, voordat je productietoegang kunt aanvragen. Organisatie-account of ouder persoonlijk account: die eis geldt niet.
 2. **Licentie** voor de repository en afspraken over de Android-code.
 3. **Privacybeleid**: gebruik de link uit hoofdstuk 4.
-4. **Screenshots** controleren voor publicatie.
+4. **Screenshots**: Ralfs agent maakt en controleert de telefoonscreenshots. De normale Android-workflow bouwt en test de app.
 5. De **Data safety**-lezing (hoofdstuk 5) bevestigen.
