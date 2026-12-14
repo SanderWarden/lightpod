@@ -1,0 +1,39 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "nl.sandergrootendorst.lightpod"
+    // Compose 2026.12 vraagt compileSdk 37.1 of hoger. Dat bepaalt alleen tegen welke API's we compileren;
+    // targetSdk (gedrag op het toestel) blijft 36 en minSdk (oudste Android) 26.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+
+    defaultConfig {
+        // Gelijk aan de iOS-app. Na de eerste publicatie in Google Play niet meer te wijzigen.
+        applicationId = "nl.sandergrootendorst.lightpod"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+}

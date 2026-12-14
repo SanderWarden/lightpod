@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lightpod</string>
+    <string name="tab_episodes">Episodes</string>
+    <string name="tab_podcasts">Podcasts</string>
+    <string name="tab_playlist">Playlist</string>
+</resources>

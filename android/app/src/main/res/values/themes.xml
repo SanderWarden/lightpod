@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Altijd donker, net als de iOS-app. Zwart tot Compose het scherm tekent. -->
+    <style name="Theme.Lightpod" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>
