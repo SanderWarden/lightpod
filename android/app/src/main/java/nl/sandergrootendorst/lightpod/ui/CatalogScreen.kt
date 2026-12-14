@@ -1,6 +1,5 @@
 package nl.sandergrootendorst.lightpod.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,9 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -40,12 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -196,7 +189,6 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (feedTitle == null) {
-            item { Header() }
             item {
                 SearchField(state, onSearch = {
                     focus.clearFocus()
@@ -295,59 +287,6 @@ private fun ListLink(title: String, bold: Boolean, leading: Boolean, onClick: ()
     }
 }
 
-// De kop met de plaat, zoals in CatalogView.
-@Composable
-private fun Header() {
-    Box(
-        Modifier
-            .content()
-            .clip(RoundedCornerShape(28.dp))
-            .background(CardGreen)
-    ) {
-        // Als achtergrond: de plaat telt niet mee voor de hoogte van de kaart.
-        Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
-            RecordArt(
-                Modifier
-                    .offset(x = 28.dp, y = 8.dp)
-                    .requiredSize(142.dp, 154.dp)
-                    .rotate(-18f)
-            )
-        }
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Icon(LightpodIcons.Waveform, contentDescription = null, tint = Mint, modifier = Modifier.size(28.dp))
-            Text(
-                stringResource(R.string.tab_podcasts),
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-    }
-}
-
-// Tegenhanger van RecordArt in ContentView.swift.
-@Composable
-private fun RecordArt(modifier: Modifier) {
-    Canvas(modifier) {
-        val side = minOf(size.width, size.height) * 0.94f
-        val topLeft = Offset((size.width - side) / 2, (size.height - side) / 2)
-        val center = Offset(size.width / 2, size.height / 2)
-        drawCircle(Color(0xFF144A45), radius = side / 2, center = center)
-        for (ring in 0 until 10) {
-            val inset = side * (0.025f + ring * 0.031f)
-            drawOval(
-                Color.White.copy(alpha = 0.23f),
-                topLeft = Offset(topLeft.x + inset, topLeft.y + inset),
-                size = Size(side - 2 * inset, side - 2 * inset),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-        }
-        drawCircle(Mint, radius = side * (0.5f - 0.35f), center = center)
-        drawCircle(Color.Black, radius = side * (0.5f - 0.48f), center = center)
-    }
-}
-
 @Composable
 private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
     Row(
@@ -389,11 +328,9 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
 
 @Composable
 private fun PodcastHeader(title: String, following: Boolean, showsFollow: Boolean, onBack: () -> Unit, onFollow: () -> Unit) {
+    // Sinds iOS f9a91c4 zonder groene kaart en met een kleinere titel.
     Column(
-        modifier = Modifier
-            .content()
-            .background(CardGreen, RoundedCornerShape(24.dp))
-            .padding(24.dp),
+        modifier = Modifier.content(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -411,8 +348,8 @@ private fun PodcastHeader(title: String, following: Boolean, showsFollow: Boolea
         }
         Text(
             title,
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
             color = Color.White,
             modifier = Modifier.semantics { heading() },
         )

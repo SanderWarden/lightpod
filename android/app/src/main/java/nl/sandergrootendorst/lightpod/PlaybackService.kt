@@ -11,6 +11,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.exoplayer.PlayerMessage
+import android.os.Looper
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -43,6 +46,7 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .setLoadControl(PausedLoadControl())
         .setSeekBackIncrementMs(15_000)
+        .setSeekForwardIncrementMs(15_000)
         .build()
 
     /** Wat de dienst aan de melding en het vergrendelscherm geeft. */
@@ -60,6 +64,21 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
     override val loaded: Boolean get() = exo.mediaItemCount > 0
     override val playing: Boolean get() = exo.isPlaying
     override val position: Long get() = exo.currentPosition
+    override val duration: Long? get() = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+
+    private var checkpoint: PlayerMessage? = null
+
+    override fun checkpointAt(ms: Long?) {
+        checkpoint?.cancel()
+        checkpoint = null
+        if (ms == null || !loaded) return
+        // Een bericht op een plek in de aflevering: ExoPlayer meldt het pas als het afspelen daar is.
+        checkpoint = exo.createMessage { _, _ -> listener?.onCheckpoint() }
+            .setLooper(Looper.getMainLooper())
+            .setPosition(ms)
+            .setDeleteAfterDelivery(true)
+            .send()
+    }
 
     override fun load(episode: Episode, startMs: Long) {
         // Een gedownloade aflevering (fase 4) speelt van het toestel: dan hoeft alleen de processor aan te blijven.
@@ -93,7 +112,12 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) listener?.onDurationChanged()
         if (playbackState == Player.STATE_ENDED) listener?.onEnded()
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        if (loaded) listener?.onDurationChanged()
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -112,9 +136,9 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
 
     /**
      * De speler zoals de melding, het vergrendelscherm en de koptelefoon hem zien. Alleen afspelen,
-     * pauze, afspelen/pauze en 15 seconden terug (en stoppen bij het wegvegen van de melding).
-     * Geen vooruitspoelen, geen snelheid, geen schuifbalk. Elke opdracht loopt via Playback,
-     * net als de MPRemoteCommandCenter-opdrachten op iOS.
+     * pauze, afspelen/pauze en 15 seconden terug of vooruit (en stoppen bij het wegvegen van de melding).
+     * Geen snelheid en geen schuiven op het vergrendelscherm, net als op iOS. Elke opdracht loopt via
+     * Playback, net als de MPRemoteCommandCenter-opdrachten op iOS.
      */
     private inner class SessionPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
         /** De laatste toestand met een aflevering erin, voor tijdens de overstap naar de volgende. */
@@ -159,6 +183,7 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
 
         override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
             if (seekCommand == Player.COMMAND_SEEK_BACK) playback.rewind()
+            if (seekCommand == Player.COMMAND_SEEK_FORWARD) playback.forward()
             return Futures.immediateVoidFuture()
         }
 
@@ -173,6 +198,7 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
         val ALLOWED = intArrayOf(
             Player.COMMAND_PLAY_PAUSE,
             Player.COMMAND_SEEK_BACK,
+            Player.COMMAND_SEEK_FORWARD,
             Player.COMMAND_STOP,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
             Player.COMMAND_GET_METADATA,
@@ -233,9 +259,14 @@ class PlaybackService : MediaSessionService() {
             .setPlayerCommand(Player.COMMAND_SEEK_BACK)
             .setSlots(CommandButton.SLOT_BACK)
             .build()
+        val forward = CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_15)
+            .setDisplayName(getString(R.string.forward_15_seconds))
+            .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .build()
         val created = MediaSession.Builder(this, player.session)
             .setSessionActivity(open)
-            .setMediaButtonPreferences(listOf(back))
+            .setMediaButtonPreferences(listOf(back, forward))
             .build()
         session = created
         addSession(created)

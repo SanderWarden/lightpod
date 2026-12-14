@@ -10,7 +10,7 @@ Leg wijzigingen uit in begrijpelijk Nederlands, zonder vakjargon.
 - Batterij gaat boven alles:
   - geen achtergrondtaken buiten het afspelen;
   - geen automatisch verversen of downloaden;
-  - geen lopende tijdbalk in de app;
+  - een lopende tijdbalk alleen zolang de app in beeld is (zoals iOS sinds `01ac5ca`), nooit op de achtergrond;
   - geen wakelock tijdens pauze.
 - Alleen AndroidX/Compose en Media3. Een andere bibliotheek komt er alleen bij met een concrete reden en na akkoord.
 - Geen analytics, tracking, advertenties of account.

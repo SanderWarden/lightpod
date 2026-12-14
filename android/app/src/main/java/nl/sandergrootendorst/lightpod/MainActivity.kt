@@ -2,7 +2,9 @@ package nl.sandergrootendorst.lightpod
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.Trace
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -27,14 +29,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Zoals scenePhase .active op iOS: de lijsten gelden vanaf nu.
+        // Zoals scenePhase .active op iOS: de lijsten gelden vanaf nu, en de schuifbalk loopt mee.
+        app.playback.setVisible(true)
         app.library.listDate = System.currentTimeMillis()
     }
 
     override fun onPause() {
         super.onPause()
-        // Zoals scenePhase niet-.active op iOS: de luisterpositie bewaren.
-        app.playback.save()
+        // Zoals scenePhase niet-.active op iOS: de luisterpositie bewaren en de schuifbalk stilzetten.
+        app.playback.setVisible(false)
     }
 }
 
@@ -50,9 +53,35 @@ fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java
         val archive = EpisodeArchive(AndroidDatabase(app))
         val scope = MainScope()
         val player = MediaPlayer(app)
-        val playback = Playback(archive, player, PreferenceSettings(app), scope)
+        val playback = Playback(archive, player, PreferenceSettings(app), scope, trace = SystemTrace())
         player.playback = playback
         Shared(Library(archive, scope), playback, player).also { shared = it }
+    }
+}
+
+/**
+ * De tijdmeting "Play to player start" in Androids systeemtracering (OSSignposter op iOS), te zien in
+ * de profiler van Android Studio of Perfetto. Doet niets als er niet gemeten wordt, en pas vanaf Android 10.
+ */
+private class SystemTrace : StartupTrace {
+    private var cookie = 0
+
+    override fun begin() {
+        if (Build.VERSION.SDK_INT < 29) return
+        cookie += 1
+        Trace.beginAsyncSection(NAME, cookie)
+    }
+
+    override fun end(outcome: String) {
+        if (Build.VERSION.SDK_INT < 29) return
+        Trace.endAsyncSection(NAME, cookie)
+        // De uitkomst (playing, cancelled of failed) als een kort merkteken op hetzelfde moment.
+        Trace.beginSection("$NAME: $outcome")
+        Trace.endSection()
+    }
+
+    private companion object {
+        const val NAME = "Play to player start"
     }
 }
 

@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.HorizontalDivider
@@ -77,33 +81,33 @@ fun LightpodApp(library: Library, playback: Playback) {
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .safeDrawingPadding()
         ) {
-            Row(Modifier.fillMaxWidth().selectableGroup()) {
-                Destination.entries.forEach { item ->
-                    TabButton(item, selected = item == destination) { select(item) }
-                }
-            }
-            HorizontalDivider()
-            Box(Modifier.fillMaxSize()) {
-                when {
-                    destination == Destination.Episodes ->
-                        EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
-                    !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
-                        Progress(stringResource(R.string.loading_library))
-                    }
-                    // Na kiezen ga je naar Episodes, zoals op iOS.
-                    destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback) { episode ->
-                        playback.select(episode)
-                        select(Destination.Episodes)
-                    }
-                    // Vanuit de playlist kiezen: na afloop volgt de volgende, en je gaat naar Episodes.
-                    else -> PlaylistScreen(library, playback) { episode ->
-                        playback.playFromPlaylist(episode, library)
-                        select(Destination.Episodes)
+            // Met een minispeler zorgt die voor de ruimte onderaan (de navigatiebalk); anders de inhoud zelf.
+            val sides = if (playback.episode == null) WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+            else WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+            Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
+                Row(Modifier.fillMaxWidth().selectableGroup()) {
+                    Destination.entries.forEach { item ->
+                        TabButton(item, selected = item == destination) { select(item) }
                     }
                 }
+                HorizontalDivider()
+                Box(Modifier.fillMaxSize()) {
+                    when {
+                        destination == Destination.Episodes ->
+                            EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
+                        !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
+                            Progress(stringResource(R.string.loading_library))
+                        }
+                        // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
+                        destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback, playback::select)
+                        // Vanuit de playlist kiezen: na afloop volgt de volgende.
+                        else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
+                    }
+                }
             }
+            // De minispeler onderaan elk tabblad (safeAreaInset op iOS).
+            MiniPlayer(playback)
         }
     }
 }

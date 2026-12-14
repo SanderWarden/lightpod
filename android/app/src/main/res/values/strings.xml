@@ -17,11 +17,25 @@
     <string name="recent_empty">Episodes from podcasts you follow appear here.</string>
 
     <!-- Afspelen -->
-    <string name="choose_episode">Choose an episode in Podcasts</string>
     <string name="starting">Starting…</string>
     <string name="pause">Pause</string>
     <string name="resume_playback">Resume playback</string>
     <string name="back_15_seconds">Back 15 seconds</string>
+    <string name="forward_15_seconds">Forward 15 seconds</string>
+    <string name="minutes_remaining">%1$d min remaining</string>
+    <string name="playback_position">Playback position</string>
+    <string name="couldnt_play_episode">Couldn’t play episode</string>
+    <string name="retry">Retry</string>
+
+    <!-- Slaaptimer -->
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="timer_on">On</string>
+    <string name="timer_off">Off</string>
+    <string name="minutes_short">%1$d min</string>
+    <string name="end_of_episode">End of episode</string>
+    <string name="cancel_timer">Cancel timer</string>
+    <string name="stops_at">Stops at %1$s</string>
+    <string name="stops_at_episode_end">Stops at the end of this episode</string>
     <string name="plays_episode">Plays this episode.</string>
     <string name="pauses_episode">Pauses this episode.</string>
 
