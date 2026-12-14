@@ -32,6 +32,8 @@ class ContinuePlaybackTest {
     private fun CoroutineScope.playback(archive: EpisodeArchive) =
         Playback(archive, player, MemorySettings(), this, startingDelayMs = 50)
 
+    // Afleveringen uit het archief hebben een firstSeen erbij; vergelijk daarom op de audiolink.
+
     /** De aflevering is afgelopen: wacht tot de volgende is opgezocht en zijn plek geladen. */
     private suspend fun Playback.finish() {
         player.listener?.onEnded()
@@ -57,14 +59,14 @@ class ContinuePlaybackTest {
         playback.awaitHistory()
         player.sound()
         playback.finish()
-        assertEquals(middle, playback.episode)
+        assertEquals(middle.url, playback.episode?.url)
         assertTrue(playback.active)
         player.sound()
         playback.finish()
-        assertEquals(oldest, playback.episode)
+        assertEquals(oldest.url, playback.episode?.url)
         player.sound()
         playback.finish()
-        assertEquals("de oudste: daarna stopt het", oldest, playback.episode)
+        assertEquals("de oudste: daarna stopt het", oldest.url, playback.episode?.url)
         assertFalse(playback.active)
         assertFalse(playback.advancing)
     }
@@ -80,7 +82,7 @@ class ContinuePlaybackTest {
         playback.awaitHistory()
         player.sound()
         playback.finish()
-        assertEquals(middle, playback.episode)
+        assertEquals(middle.url, playback.episode?.url)
         assertTrue(playback.active)
     }
 
