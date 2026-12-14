@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `0497cbe`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `fce986f`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -382,6 +382,15 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - een regel naar links vegen haalt hem weg: in Recent Episodes uit de lijst, bij Downloads de download (`ui/SwipeToRemove.kt`, zelf getekend zoals `.swipeActions` op iOS);
   - de database gaat naar versie 2, zodat een bestaande installatie de nieuwe tabel krijgt.
 - `0497cbe` (op verzoek van Sander, voor iOS en Android tegelijk gemaakt): in de minispeler staan podcast en titel bovenaan over de volle breedte, met daaronder de status en de knoppen. De uitnodiging "Add podcasts" is mint op 60%, wat rustiger.
+- `aaa6e3b`: Ralfs ontwerp "Lightpod – compact redesign" (A, met de tabbladen van B), op verzoek van Ralf en met akkoord van Sander. Voor iOS en Android tegelijk gemaakt, op basis van het eerdere voorstel in PR #10:
+  - de tabbladen onderaan hebben een pictogram en een naam (Episodes, Shows, Playlists); het gekozen tabblad is in de accentkleur. Bovenaan staat een kleine kop met de naam van het tabblad, op Episodes met de verversknop. De kop "Recent Episodes" is weg;
+  - afleveringsregels zijn alleen tekst, zonder hoesje: de titel, daaronder podcast en datum (of de resterende tijd van wat nu speelt), met kleine tekens voor gedownload en in de playlist. Wat nu speelt is in de accentkleur, met balkjes;
+  - naar links vegen toont Playlist en Download (of Remove voor een download). In Recent Episodes staat daar ook Dismiss, dat de aflevering uit die lijst haalt (`21645f8`). TalkBack biedt dezelfde knoppen als acties op de regel aan; `ui/SwipeToRemove.kt` is weg;
+  - de spelerbalk onderaan is plat: een dunne voortgangslijn, titel, podcast met resterende tijd en één knop afspelen/pauze (of Retry). Tikken op de titel opent het afspeelblad met de schuifbalk (verstreken en resterende tijd), slaaptimer, 15 seconden terug en vooruit, en "…";
+  - onder "…" staan Show notes, de playlist en downloaden of de download verwijderen. **Nieuw: shownotes.** De feedlezer bewaart per aflevering `description`, anders `content:encoded`, anders `itunes:summary`, hooguit 10.000 tekens (`Episode.notes`, in de JSON van het archief, dus zonder nieuwe databaseversie). Ze verschijnen na de volgende verversing of bij het openen van een podcast. De shownotes openen in een eigen blad; links zijn aan te tikken;
+  - de accentkleur is `#63E6E2` in plaats van Apple's mint (`#00DAC3`);
+  - verschillen tussen de twee: Android tekent de schuifbalk zelf (dun, met een klein bolletje), iOS houdt de gewone `Slider` in de accentkleur. Op een podcastpagina verbergt Android de kleine kop; iOS laat hem staan boven de navigatiebalk.
+- `fce986f` (Sander, op het iOS-ontwerp): de teksten groeien mee met de lettergrootte van het systeem, en het afspeelblad schuift als het met grote letters niet meer past, zodat de knoppen bereikbaar blijven. Op Android groeiden de teksten al mee (ze staan in `sp`); nieuw is dat het afspeelblad schuift. Verschil: op iOS kun je het blad ook omhoog trekken tot schermhoogte (bij de grootste letters staat het meteen zo); op Android is het blad zo hoog als de inhoud, hooguit 90% van het scherm, en schuift het daarboven.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
