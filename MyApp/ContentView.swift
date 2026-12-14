@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var phase
     @State private var playback = Playback()
     @State private var library = Library()
+    @FocusState private var searching: Bool
     @State private var listDate = Date.now
 
     private enum Destination: Hashable { case episodes, podcasts, playlist }
@@ -88,6 +89,17 @@ struct ContentView: View {
                 tabButton("Playlists", value: .playlist)
             }
         }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16, coordinateSpace: .global)
+                .onChanged { drag in
+                    let delta = drag.translation
+                    if searching && delta.height > 24 && delta.height > 1.5 * abs(delta.width) {
+                        searching = false
+                    }
+                },
+            isEnabled: searching
+        )
+        .onChange(of: destination) { _, _ in searching = false }
         .task { await library.loadIfNeeded() }
         .onChange(of: phase, initial: true) { _, value in
             playback.setVisible(value == .active)
@@ -258,7 +270,7 @@ struct ContentView: View {
     }
 
     private var podcasts: some View {
-        CatalogView(library: library, playback: playback, initial: nil, embedded: true)
+        CatalogView(library: library, playback: playback, initial: nil, embedded: true, searching: $searching)
     }
 }
 
@@ -363,8 +375,8 @@ private struct EpisodeRow: View {
         Button {
             if isActive { playback.pause() } else { select(episode) }
         } label: {
-            HStack(spacing: 10) {
-                CoverThumbnail(file: episode.coverFile, url: episode.coverURL)
+            HStack(alignment: .top, spacing: 10) {
+                CoverThumbnail(file: episode.coverFile, url: episode.coverURL, size: 63)
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: isActive ? "pause.fill" : "play.fill")
                             .font(.system(size: 9, weight: .bold))
@@ -380,6 +392,8 @@ private struct EpisodeRow: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(episode.title).font(.headline).foregroundStyle(isActive ? Color.teal : Color.primary)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                     if !podcastDetail { Text(episode.show).font(.caption).foregroundStyle(.secondary) }
                 }
@@ -433,7 +447,7 @@ private struct CatalogView: View {
     let playback: Playback
     let initial: FollowedPodcast?
     var embedded = false
-    @FocusState private var searching: Bool
+    @FocusState.Binding var searching: Bool
     @State private var moreEpisodes = false
     @State private var validators = FeedValidators()
     @State private var downloadsOnly = false
@@ -659,7 +673,7 @@ private struct CatalogView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } }
             }
         }
-        .frame(minWidth: 300, minHeight: 350)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if let initial {
                 feedURL = initial.url
@@ -837,6 +851,7 @@ private actor CoverImageCache {
 private struct CoverThumbnail: View {
     let file: String?
     let url: URL?
+    var size: CGFloat = 36
     @State private var image: CGImage?
 
     var body: some View {
@@ -848,7 +863,7 @@ private struct CoverThumbnail: View {
                 Image(systemName: "antenna.radiowaves.left.and.right").foregroundStyle(.teal)
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .accessibilityHidden(true)
         .task(id: file ?? url?.absoluteString) {
