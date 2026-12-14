@@ -98,37 +98,45 @@ fun LightpodApp(library: Library, playback: Playback) {
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Met een minispeler zorgt die voor de ruimte onderaan (de navigatiebalk); anders de inhoud zelf.
-            val sides = if (playback.episode == null) WindowInsetsSides.Top + WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-            else WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-            Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
-                Row(Modifier.fillMaxWidth().selectableGroup()) {
-                    Destination.entries.forEach { item ->
-                        TabButton(item, selected = item == destination) { select(item) }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .graphicsLayer { translationX = backProgress * 36.dp.toPx() },
+            ) {
+                when {
+                    destination == Destination.Episodes ->
+                        EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
+                    !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
+                        Progress(stringResource(R.string.loading_library))
                     }
-                }
-                HorizontalDivider()
-                Box(Modifier.fillMaxSize().graphicsLayer { translationX = backProgress * 36.dp.toPx() }) {
-                    when {
-                        destination == Destination.Episodes ->
-                            EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
-                        !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
-                            Progress(stringResource(R.string.loading_library))
-                        }
-                        // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
-                        destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback, playback::select)
-                        // Vanuit de playlist kiezen: na afloop volgt de volgende.
-                        else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
-                    }
+                    // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
+                    destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback, playback::select)
+                    // Vanuit de playlist kiezen: na afloop volgt de volgende.
+                    else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
                 }
             }
-            // De minispeler onderaan elk tabblad (safeAreaInset op iOS).
+            // De minispeler onder elk tabblad, en daaronder de tabbladen (sinds iOS 5185960).
             MiniPlayer(playback)
+            HorizontalDivider()
+            // De tabbladen zorgen voor de ruimte onderaan: de navigatiebalk, of het toetsenbord als dat open is.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .selectableGroup(),
+            ) {
+                Destination.entries.forEach { item ->
+                    TabButton(item, selected = item == destination) { select(item) }
+                }
+            }
         }
     }
 }
 
-// Zoals tabButton in ContentView.swift: lichte teal achtergrond en een teal streep van 3 punten onder het gekozen tabblad.
+// Zoals tabButton in ContentView.swift: lichte teal achtergrond en een teal streep van 3 punten boven het gekozen tabblad
+// (sinds iOS 5185960 staan de tabbladen onderaan, met de streep aan de bovenkant).
 @Composable
 private fun RowScope.TabButton(destination: Destination, selected: Boolean, onClick: () -> Unit) {
     Box(
@@ -139,7 +147,7 @@ private fun RowScope.TabButton(destination: Destination, selected: Boolean, onCl
             .drawBehind {
                 if (selected) {
                     val line = 3.dp.toPx()
-                    drawRect(Teal, topLeft = Offset(0f, size.height - line), size = Size(size.width, line))
+                    drawRect(Teal, topLeft = Offset.Zero, size = Size(size.width, line))
                 }
             }
             .selectable(selected = selected, role = Role.Tab, onClick = onClick),

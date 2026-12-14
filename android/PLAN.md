@@ -350,7 +350,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `86c484e`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `5185960`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -361,6 +361,13 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de slaaptimer in `Playback` (`SleepTimer`). Hij kijkt op de klok in plaats van één keer te wachten. Liep hij af terwijl de telefoon sliep, dan vervalt hij bij de volgende keer afspelen, net als op iOS;
   - de kaart op Episodes, de kop op Podcasts en de grote titels zijn weg;
   - `86c484e` wacht op iOS met opslaan tot het springen klaar is (`seekRequest`). Media3 geeft na `seekTo` meteen de nieuwe positie door, dus dat hoeft op Android niet apart.
+- `6471293` (handmatig verversen, eenvoudiger feedverzoeken, geen hoesjes meer ophalen tijdens het verversen) heeft Sander in dezelfde commit ook voor Android gedaan.
+- `5185960` is nagebouwd in een eigen PR:
+  - de tabbladen staan onderaan, onder de minispeler, met de teal streep aan de bovenkant. De tabbladen zorgen nu voor de ruimte boven de navigatiebalk (en boven het toetsenbord), niet meer de minispeler;
+  - volg je niets, dan staat op Episodes een grote uitnodiging "Add podcasts" in plaats van de lijst; zonder downloads staat die midden op het scherm;
+  - op Podcasts staat het zoekveld vast bovenaan, ook op een podcastpagina. Typen of opnieuw zoeken sluit de podcastpagina (`CatalogState.editQuery`);
+  - wat je volgt staat er alleen als het zoekveld leeg is; volg je niets, dan staat de uitleg midden in de lijst, zonder kaart;
+  - Follow/Unfollow staat rechts in de balk naast Terug (de navigatiebalk op iOS). Terug blijft een eigen knop, omdat Android geen navigatiebalk met terugknop heeft.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

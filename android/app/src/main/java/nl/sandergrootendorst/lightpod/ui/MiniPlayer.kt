@@ -69,14 +69,15 @@ import nl.sandergrootendorst.lightpod.SleepTimer
 import java.util.Date
 import java.util.Locale
 
-// Tegenhanger van de minispeler onderaan (safeAreaInset), playbackStatus, sleepTimerMenu,
+// Tegenhanger van de minispeler onderaan (boven de tabbladen), playbackStatus, sleepTimerMenu,
 // forwardButton en PlaybackBar in ContentView.swift (iOS tot en met 86c484e). De balk loopt
 // alleen mee zolang de app in beeld is (Playback.setVisible); op de achtergrond niet.
 
 /**
  * De minispeler onderaan elk tabblad, zodra er een aflevering gekozen is: podcast, titel, status,
  * slaaptimer, 15 seconden terug en vooruit, afspelen/pauze en de schuifbalk. Na een fout staat er
- * alleen Retry. Hij loopt door tot onder de navigatiebalk.
+ * alleen Retry. Sinds iOS 5185960 staan de tabbladen eronder; die zorgen voor de ruimte boven de
+ * navigatiebalk.
  */
 @Composable
 fun MiniPlayer(playback: Playback) {
@@ -85,7 +86,7 @@ fun MiniPlayer(playback: Playback) {
         Modifier
             .fillMaxWidth()
             .background(CardGreen)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider()
