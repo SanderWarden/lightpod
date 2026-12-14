@@ -58,6 +58,10 @@ jobs:
       - name: Test-APK bouwen
         run: ./gradlew --no-daemon assembleDebug
 
+      # Controleert dat de verkleinde release-build (R8) lukt. Nog niet ondertekend; dat komt in fase 6.
+      - name: Release-build controleren (R8)
+        run: ./gradlew --no-daemon assembleRelease
+
       - name: Test-APK bewaren
         uses: actions/upload-artifact@v5
         with:
