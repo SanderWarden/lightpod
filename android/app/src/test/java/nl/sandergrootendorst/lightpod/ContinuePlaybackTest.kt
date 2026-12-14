@@ -231,6 +231,52 @@ class ContinuePlaybackTest {
         assertEquals(Message.NextEpisodeFailed, playback.message)
     }
 
+    // Sinds iOS babe014: eerst starten, daarna bewaren; de keuze pas als de lijst er staat.
+
+    @Test
+    fun playbackStartsBeforeTheChoiceIsSaved() = runBlocking {
+        val queues = folder.newFolder()
+        val playback = playback(library(), queues)
+        playback.selectPreview(newest, listOf(newest, middle))
+        assertTrue("speelt meteen", playback.active)
+        assertNull("nog niet bewaard", settings.session)
+        assertEquals(0, queues.listFiles()?.size)
+        playback.awaitQueue()
+        assertEquals(1, queues.listFiles()?.size)
+        assertNotNull(settings.session)
+        playback.awaitHistory()
+        playback.pause()
+    }
+
+    @Test
+    fun aShowQueueThatCannotBeSavedKeepsTheEarlierChoice() = runBlocking {
+        val missing = File(folder.root, "missing")
+        val playback = playback(library(), missing)
+        playback.select(oldest, PlaybackSource.Recent)
+        playback.awaitQueue()
+        val earlier = settings.session
+        playback.selectPreview(newest, listOf(newest, middle))
+        playback.awaitQueue()
+        assertEquals("de keuze zonder lijst wordt niet bewaard", earlier, settings.session)
+        assertEquals(Message.QueueNotSaved, playback.message)
+        assertTrue("het afspelen gaat gewoon door", playback.active)
+        playback.awaitHistory()
+        playback.pause()
+    }
+
+    @Test
+    fun aFailedSaveIsNotReportedAfterAnotherChoice() = runBlocking {
+        val missing = File(folder.root, "missing")
+        val playback = playback(library(), missing)
+        playback.selectPreview(newest, listOf(newest, middle))
+        playback.select(middle, PlaybackSource.Recent)
+        playback.awaitQueue()
+        assertNull(playback.message)
+        assertEquals(PlaybackSource.Recent, PlaybackSource.fromJson(JSONObject(settings.session!!).getJSONObject("source")))
+        playback.awaitHistory()
+        playback.pause()
+    }
+
     @Test
     fun choosingFromAnotherListRemovesTheShowQueue() = runBlocking {
         val queues = folder.newFolder()
@@ -251,6 +297,7 @@ class ContinuePlaybackTest {
         assertEquals(newest, first.episode)
         first.select(middle, PlaybackSource.Downloads)
         first.awaitHistory()
+        first.awaitQueue()
         assertNull(settings.episode)
         assertNotNull(settings.session)
 
@@ -267,6 +314,7 @@ class ContinuePlaybackTest {
         first.awaitHistory()
         first.select(middle)
         first.awaitHistory()
+        first.awaitQueue()
         assertNull(settings.session)
         assertEquals(middle, playback(library).episode)
     }

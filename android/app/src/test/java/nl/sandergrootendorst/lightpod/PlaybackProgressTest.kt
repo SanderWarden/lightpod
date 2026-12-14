@@ -177,18 +177,6 @@ class PlaybackProgressTest {
         playback.pause()
     }
 
-    private class RecordingTrace : StartupTrace {
-        val events = mutableListOf<String>()
-        override fun begin(media: String) {
-            events += "begin"
-            this.media += media
-        }
-        val media = mutableListOf<String>()
-        override fun end(outcome: String) {
-            events += outcome
-        }
-    }
-
     @Test
     fun theStartupTimingEndsOnceWithItsOutcome() = runBlocking {
         val trace = RecordingTrace()
@@ -204,6 +192,54 @@ class PlaybackProgressTest {
         player.listener?.onFailed()
         assertEquals(listOf("begin", "playing", "begin", "cancelled", "begin", "failed"), trace.events)
         assertEquals("zonder download: gestreamd", listOf("stream", "stream", "stream"), trace.media)
+    }
+
+    // Sinds iOS babe014: de meting begint bij de tik op een regel.
+
+    @Test
+    fun aRowTapStartsTheTimingThatTheSelectionUses() = runBlocking {
+        val trace = RecordingTrace()
+        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, trace = trace)
+        playback.handleRowTap(first) { playback.select(it, PlaybackSource.Recent) }
+        playback.awaitHistory()
+        player.sound()
+        assertEquals("één meting, geen tweede bij het kiezen", listOf("begin", "playing"), trace.events)
+        playback.pause()
+    }
+
+    @Test
+    fun aRowTapThatSelectsNothingEndsItsTiming() = runBlocking {
+        val trace = RecordingTrace()
+        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, trace = trace)
+        playback.handleRowTap(first) {}
+        assertEquals(listOf("begin", "Unused selection"), trace.events)
+        assertFalse(playback.active)
+    }
+
+    @Test
+    fun aRowTapDuringAStartEndsTheEarlierTiming() = runBlocking {
+        val trace = RecordingTrace()
+        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, trace = trace)
+        playback.handleRowTap(first) { playback.select(it, PlaybackSource.Recent) }
+        playback.handleRowTap(second) { playback.select(it, PlaybackSource.Recent) }
+        playback.awaitHistory()
+        player.sound()
+        assertEquals(listOf("begin", "begin", "cancelled", "playing"), trace.events)
+        assertEquals(second, playback.episode)
+        playback.pause()
+    }
+
+    @Test
+    fun choosingThePlayingEpisodeFromAnotherListKeepsPlaying() = runBlocking {
+        val trace = RecordingTrace()
+        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, trace = trace)
+        playback.select(first, PlaybackSource.Recent)
+        playback.awaitHistory()
+        player.sound()
+        playback.select(first, PlaybackSource.Downloads)
+        assertTrue(playback.active)
+        assertEquals(listOf("begin", "playing", "begin", "Already active"), trace.events)
+        playback.pause()
     }
 
     // De slaaptimer (iOS 181c08d)

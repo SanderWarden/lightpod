@@ -59,6 +59,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Geen melding nodig. | Tijdens afspelen staat er een mediamelding; na pauze is hij weg te vegen, en dan stopt de dienst. | ≠ Android eist dat | |
 | Telefoongesprek pauzeert; daarna verder. | Hetzelfde. Tijdens het gesprek blijft de pauzeknop staan (op iOS wordt het een afspeelknop). | ≈ | |
 | Koptelefoon eruit = pauze. | Hetzelfde. | = | |
+| Koptelefoon eruit tijdens een telefoongesprek: daarna niet vanzelf verder (sinds `babe014`). | Hetzelfde (Media3 zet het afspelen uit); nog na te gaan op een telefoon. | = | |
 | Minispeler: podcast, titel, status, slaaptimer, 15 s terug/vooruit, afspelen/pauze, schuifbalk. | Hetzelfde. (Ralf heeft een ander ontwerp voorgesteld, met een volledige speler: aparte PR, nog niet besloten.) | = | |
 | Slaaptimer 15/30/45/60 min of einde aflevering. | Hetzelfde. | = | |
 | Schuifbalk en resttijd lopen alleen mee als de app in beeld is. | Hetzelfde (`Playback.setVisible`). | = | |
@@ -66,6 +67,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
 | Hapert een stream 8 seconden: Retry (sinds `50d7d2f`). | Hetzelfde; telt ook wachten na schuiven tijdens het spelen. | ≈ | |
 | Na kiezen blijf je op het tabblad. | Hetzelfde. | = | |
+| Kiezen start meteen; de keuze en de lijst worden daarna bewaard, in volgorde (sinds `babe014`). | Hetzelfde. | = | |
+| Bij de overstap naar een andere aflevering blijft de audiosessie actief (sinds `babe014`). | Niet nodig: Media3 vraagt de audiofocus zelf, zonder aparte stap. | ≈ | |
 | Na herstart weet de app de laatst gekozen aflevering. | Hetzelfde. | = | |
 | Doorverwijzingen van http naar https bij audio worden gevolgd. | Hetzelfde (sinds fase 4 apart aangezet; Android doet het niet vanzelf). | = | |
 
@@ -76,6 +79,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | RSS: hooguit 150, dubbele audiolinks weg, herkenning op link of guid, hoesje uit `itunes:image` of `image/url`. | Hetzelfde. | = | |
 | Verversen: 3 tegelijk, 1 per server, 304, groepjes van 5. | Hetzelfde. | = | |
 | Tijdens verversen of openen worden geen hoesjes opgehaald. | Hetzelfde. | = | |
+| Hoesjes in de lijsten: hooguit 2 tegelijk, een minuut niet opnieuw na een mislukking, niet in een verborgen tabblad (sinds `babe014`). | Hetzelfde; een verborgen tabblad bestaat op Android niet. | = | |
 | Downloads: SHA-256 van de link, niet in de back-up. | Hetzelfde. | = | |
 | Eén SQLite-database met dezelfde tabellen. | Hetzelfde; UPSERT omgeschreven voor Android 8. | ≈ | |
 | Back-up: database en instellingen wel, downloads niet. | Hetzelfde (`data_extraction_rules.xml`). | = | |

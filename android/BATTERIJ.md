@@ -83,7 +83,7 @@ Stuur dat bestand gerust naar Sander of naar mij (er staan geen persoonlijke geg
 
 Goed is: tijdens pauze vlakke lijnen. Tijdens streamen een netwerkpiek ongeveer elke 20 seconden en daartussen stil.
 
-Daarnaast laat de profiler de tijdmeting **Play to player start** zien (vanaf Android 10): de tijd van tikken op afspelen tot er geluid is. Die staat onder **CPU → System Trace** als stuk met die naam.
+Daarnaast laat de profiler de tijdmeting **Play to player start** zien (vanaf Android 10): de tijd van tikken op afspelen tot er geluid is. Die staat onder **CPU → System Trace** als stuk met die naam. Bij een tik op een aflevering begint de meting bij de tik zelf, vóór het klaarzetten en bewaren van de lijst (zoals iOS sinds `babe014`). Ook hervatten vanuit de spelerbalk en de automatische overstap naar de volgende worden gemeten; houd die apart. Tel metingen die eindigen op "playing" apart van de andere uitkomsten.
 
 ## De buffer
 

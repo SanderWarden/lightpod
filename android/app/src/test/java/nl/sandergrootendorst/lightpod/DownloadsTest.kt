@@ -309,7 +309,10 @@ class DownloadsTest {
         val streamed = episode(2)
         library.download(downloaded)
         val player = FakePlayer()
-        val playback = Playback(EpisodeArchive(JdbcSql()), player, MemorySettings(), this, startingDelayMs = 50, downloads = downloads)
+        val trace = RecordingTrace()
+        val playback = Playback(
+            EpisodeArchive(JdbcSql()), player, MemorySettings(), this, startingDelayMs = 50, trace = trace, downloads = downloads,
+        ).also { it.attach(library) }
         playback.select(downloaded)
         while (player.uris.isEmpty()) delay(5)
         playback.select(streamed)
@@ -319,6 +322,8 @@ class DownloadsTest {
         assertEquals(downloads.location(downloaded.url).toURI().toString(), player.uris[0])
         assertTrue(player.uris[0].startsWith("file:"))
         assertEquals(streamed.url, player.uris[1])
+        // De tijdmeting volgt de bibliotheek (savedIDs, sinds iOS babe014).
+        assertEquals(listOf("download", "stream"), trace.media)
     }
 
     // Hoesjes

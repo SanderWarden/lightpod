@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `939ce3c`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `babe014`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -406,6 +406,16 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - `PLAYBACK-MEASUREMENTS.md` is van iOS; het iOS-bouwnummer (17) geldt niet voor Android.
 - `7ff6539`: alleen meetresultaten van iOS in `PLAYBACK-MEASUREMENTS.md`. Op Android niets te doen.
 - `939ce3c` (Sander, iOS build 18): afleveringsregels tonen weer het hoesje van de podcast (56 punten, `CoverThumbnail`), links van de titel, met 10 punten ertussen. De regel is compacter: 4 punten ruimte boven en onder in plaats van 10, en geen vaste minimale hoogte meer. Dit geldt voor alle lijsten met afleveringen, ook de podcastpagina en de playlist. Het iOS-bouwnummer (18) geldt niet voor Android.
+- `babe014` (Sander, iOS build 19): sneller starten na een tik, en hoesjes laden met mate:
+  - kiezen start het afspelen meteen. Pas daarna wordt de keuze met zijn lijst bewaard (`Playback.storeSession`), buiten de hoofdthread en één voor één in de volgorde van de keuzes;
+  - bij een niet-gevolgde podcast komt eerst het bestand met de afleveringen, dan de keuze zelf. Zo wijst een bewaarde keuze nooit naar een lijst die er niet is. Het bestand van een vorige niet-gevolgde podcast gaat pas weg als de nieuwe keuze bewaard is;
+  - lukt bewaren niet, dan blijft de vorige keuze staan en volgt "Couldn’t save your listening queue." (was "Couldn’t save the show queue."), maar alleen als je intussen niets anders koos;
+  - na een herstart wordt de lijst van een niet-gevolgde podcast buiten de hoofdthread gelezen. Koos je intussen uit een andere lijst, dan telt hij niet meer;
+  - hoesjes in de lijsten (`CoverQueue`): hooguit twee tegelijk ophalen en inlezen, in de volgorde van de regels. Schuift een regel uit beeld voordat zijn hoesje aan de beurt is, dan vervalt die aanvraag. Lukt een hoesje niet, dan wordt het een minuut lang niet opnieuw geprobeerd. iOS laadt ook geen hoesjes in een verborgen tabblad; op Android bestaat alleen het tabblad in beeld, dus dat was al zo;
+  - de tijdmeting "Play to player start" begint al bij de tik op een regel (`Playback.handleRowTap`). Ze zegt download of stream volgens de bibliotheek, zonder op het toestel naar het bestand te kijken. Nieuwe uitkomsten zijn "Already active" en "Unused selection". Metingen mogen elkaar nu overlappen (`StartupTrace.Interval`);
+  - niet nagebouwd, want Android heeft het niet nodig: iOS houdt de audiosessie actief bij de overstap naar een andere of de volgende aflevering, zodat hij niet opnieuw (traag) aangevraagd hoeft te worden. Op Android vraagt Media3 de audiofocus zelf, meteen bij afspelen, en de melding bleef bij de overstap al staan (`advancing`);
+  - de koptelefoon eruit tijdens een telefoongesprek: iOS gaat na het gesprek niet meer vanzelf verder. Op Android zet Media3 het afspelen dan uit, dus daar gaat het ook niet vanzelf verder. Dat moet nog op een telefoon worden nagegaan;
+  - het iOS-bouwnummer (19) geldt niet voor Android; `PLAYBACK-MEASUREMENTS.md` is van iOS (de Android-kant staat in BATTERIJ.md).
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
