@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 // Tegenhanger van Playback.swift: wat er speelt, en de keuzes daaromheen.
 // De speler zelf (Media3) zit achter AudioPlayer, zodat deze keuzes zonder telefoon te testen zijn.
-// Nog niet in deze stap: de playlist (fase 3) en gedownloade afleveringen (fase 4).
+// Nog niet in deze stap: gedownloade afleveringen (fase 4).
 
 /** Wat Playback van de speler nodig heeft. Op de telefoon Media3 (PlaybackService.kt), in de tests een nepspeler. */
 interface AudioPlayer {
@@ -36,6 +36,9 @@ interface AudioPlayer {
     fun pause()
     fun seekTo(ms: Long)
     fun unload()
+
+    /** Playback.advancing is veranderd: de melding moet opnieuw kijken of hij moet blijven staan. */
+    fun advancingChanged() {}
 
     /** Wat de speler zelf meldt. */
     interface Listener {
@@ -76,7 +79,7 @@ class Playback(
         private set
     var showsStarting by mutableStateOf(false)
         private set
-    var message by mutableStateOf<String?>(null)
+    var message by mutableStateOf<Message?>(null)
 
     /** Gaat omhoog als er iets in de luistergeschiedenis verandert, zodat de lijsten opnieuw laden. */
     var historyVersion by mutableIntStateOf(0)
@@ -90,6 +93,32 @@ class Playback(
     private var selection = 0
     private var offset = 0L
 
+    /** Gezet als je vanuit de playlist speelt: dan start na afloop de volgende (playlistLibrary op iOS). */
+    private var playlistLibrary: Library? = null
+
+    /**
+     * Nieuw ten opzichte van iOS: true van het einde van een aflevering tot de volgende uit de playlist
+     * klinkt. Zolang blijft de melding staan, zodat Android de app op de achtergrond laat doorspelen
+     * (PLAN.md, hoofdstuk 3). Pauze, een fout of een andere keuze zet hem weer uit.
+     */
+    var advancing = false
+        private set(value) {
+            if (field == value) return
+            field = value
+            player.advancingChanged()
+        }
+
+    /** Er speelt een aflevering uit de playlist met nog een volgende erachter. */
+    val continuesAfterEnd: Boolean get() = active && nextInPlaylist() != null
+
+    private fun nextInPlaylist(): Pair<Episode, Library>? {
+        val library = playlistLibrary ?: return null
+        val current = episode ?: return null
+        val list = library.playlist
+        val index = list.indexOfFirst { it.id == current.id }
+        return if (index >= 0 && index + 1 < list.size) list[index + 1] to library else null
+    }
+
     init {
         episode = settings.episode?.let {
             try {
@@ -102,9 +131,16 @@ class Playback(
         restoreOffset()
     }
 
-    fun select(next: Episode) {
+    /** Spelen vanuit de playlist: na afloop start automatisch de volgende aflevering uit de playlist. */
+    fun playFromPlaylist(next: Episode, library: Library) = choose(next, library)
+
+    fun select(next: Episode) = choose(next, null)
+
+    private fun choose(next: Episode, library: Library?, handover: Boolean = false) {
+        playlistLibrary = library
+        advancing = handover
         if (next.id != episode?.id) {
-            pause()
+            halt()
             unload()
             episode = next
             restoreOffset()
@@ -116,14 +152,18 @@ class Playback(
 
     override fun onPlaying() {
         val episode = episode ?: return
+        advancing = false
         finishStartup()
         markListened(episode)
     }
 
     override fun onEnded() {
-        pause()
+        val next = nextInPlaylist()
+        advancing = next != null
+        halt()
         seek(0)
         unload()
+        if (next != null) choose(next.first, next.second, handover = true) else playlistLibrary = null
     }
 
     override fun onFailed() = fail()
@@ -157,7 +197,7 @@ class Playback(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                message = "Couldn’t save your listening history."
+                message = Message.HistoryNotSaved
             }
         }
     }
@@ -181,7 +221,7 @@ class Playback(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                message = "Couldn’t restore your listening position."
+                message = Message.PositionNotRestored
             }
             if (selection != current) return@enqueueHistory
             offset = position
@@ -220,6 +260,12 @@ class Playback(
     }
 
     fun pause() {
+        advancing = false
+        halt()
+    }
+
+    /** Pauzeren zonder de overstap naar de volgende uit de playlist af te breken. */
+    private fun halt() {
         val cancellingStart = startup != null
         finishStartup()
         active = false
@@ -237,7 +283,7 @@ class Playback(
     private fun fail() {
         pause()
         unload()
-        message = "Couldn’t play this episode. Check your connection and try again."
+        message = Message.PlayFailed
     }
 
     /** Bewaart de positie, bij pauze en als de app naar de achtergrond gaat. */

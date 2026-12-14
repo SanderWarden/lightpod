@@ -173,6 +173,10 @@ android/app/src/main/java/nl/sandergrootendorst/lightpod/
    - Daarom zetten we de driehoek opnieuw in het midden (nodig: een cirkel van ~83%) en verkleinen we hem tot ongeveer 70%. We controleren dat met een ronde en een afgeronde uitsnede.
    - Er komt ook een monochrome laag bij, voor de thema-iconen van Android 13+.
    - De bron is `android/lightpod.svg`. Uitgewerkt in fase 0: de driehoek staat op het middelpunt van zijn omsluitende cirkel en is verkleind tot een cirkel van 60 dp, zodat hij net zo groot oogt als op iOS en binnen de veilige zone van 66 dp blijft (`res/drawable/ic_launcher_*.xml`).
+9. **Automatisch verder in de playlist met het scherm uit.**
+   - Op Android mag een app op de achtergrond alleen geluid blijven maken zolang de melding "op de voorgrond" staat. Media3 haalt de melding van de voorgrond zodra de speler stilstaat, en vanaf Android 12 mag een app op de achtergrond daar niet meer zelf naar terug.
+   - Tussen het einde van een aflevering en het begin van de volgende uit de playlist staat de speler even stil. Zonder maatregel zou de volgende aflevering met het scherm uit dus niet starten.
+   - Daarom ziet de melding de speler tijdens die overstap als "aan het laden" (`Playback.advancing`, `SessionPlayer.handover` in `PlaybackService.kt`). Pauzeer je, gaat er iets mis of kies je iets anders, dan vervalt dat meteen.
 
 ## 4. Fasen
 
@@ -242,7 +246,22 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 - Foutteksten, het donkere thema en de kleuren. (Het icoon is al klaar, sinds fase 0.)
 - De teksten staan in `strings.xml`, in het Engels en met dezelfde zinnen als iOS, zodat vertalen later makkelijk is.
 - Toegankelijkheid: dezelfde knoplabels als op iOS (voor TalkBack) en knoppen van minstens 48 dp.
-- **Klaar als:** alles uit hoofdstuk 1 behalve downloads en hoesjes op de telefoon werkt.
+- Uitgewerkt (december 2026):
+  - Het tabblad Playlist (`ui/PlaylistScreen.kt`): de afleveringen in de volgorde van toevoegen, de lege staat, en na kiezen naar Episodes. Kies je daar een aflevering, dan start na afloop de volgende uit de playlist zoals die op dat moment is (`Playback.playFromPlaylist`). Is het de laatste, of haalde je hem intussen uit de playlist, dan stopt het afspelen.
+  - Elke afleveringsregel heeft de knop + / ✓ (op het Playlist-tabblad –), met de labels "Add to playlist" en "Remove from playlist". De playlist staat in `collection_items`, net als op iOS, en blijft na een herstart bewaard.
+  - Is de titel naast de knoppen smaller dan 186 punten (meegeschaald met de lettergrootte), dan schuiven de knoppen onder de titel, rechts uitgelijnd. Zo werkt `ViewThatFits` op iOS ook.
+  - Alle teksten staan in `strings.xml`, ook de meldingen van `Library` en `Playback`. Die geven nu een melding-type door (`Message.kt`), en het scherm zoekt de zin op.
+  - Kleuren: de waarden uit Apple's Human Interface Guidelines (juni 2025, iOS 26) voor de donkere stand. Mint is `#00DAC3`, teal `#00D2E0`, grijze tekst `#EBEBF5` op 60% en scheidingslijnen `#545458` op 60%. Op iOS 17 en 18 zien mint en teal er iets anders uit.
+  - Knoppen zijn minstens 48 dp; de wisknop in het zoekveld was 40 dp.
+  - Het automatisch verder spelen met het scherm uit vraagt een Android-maatregel (hoofdstuk 3, punt 9).
+- **Klaar als** op de telefoon:
+  - + zet een aflevering in de playlist, ✓ laat zien dat hij erin staat, en op het Playlist-tabblad haalt – hem eruit;
+  - de playlist staat in de volgorde van toevoegen en is er na het wegvegen en weer openen van de app nog;
+  - een aflevering kiezen in de playlist speelt hem af en gaat naar Episodes;
+  - na afloop start de volgende uit de playlist vanzelf, ook met het scherm uit; na de laatste stopt het;
+  - met grote letters (Instellingen → Lettergrootte op het grootst) schuift de knop onder de titel;
+  - TalkBack leest de knoppen voor met dezelfde namen als op iOS;
+  - alles uit hoofdstuk 1 behalve downloads en hoesjes werkt.
 
 ### Fase 4: downloads en hoesjes
 

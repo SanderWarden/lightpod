@@ -20,11 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import nl.sandergrootendorst.lightpod.Episode
+import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import java.time.Instant
@@ -34,7 +39,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 // Tegenhanger van EpisodeRow in ContentView.swift: tikken speelt, tikken op wat nu speelt pauzeert.
-// De knoppen voor playlist en downloaden komen in latere stappen.
+// Rechts de knop + / ✓ / – voor de playlist. De knoppen voor downloaden en verwijderen komen in fase 4.
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
@@ -43,25 +48,79 @@ fun episodeDate(milliseconds: Long): String =
     Instant.ofEpochMilli(milliseconds).atZone(ZoneId.systemDefault()).format(dateFormat)
 
 @Composable
-fun EpisodeRow(episode: Episode, playback: Playback, select: (Episode) -> Unit, podcastDetail: Boolean = false) {
+fun EpisodeRow(
+    episode: Episode,
+    playback: Playback,
+    library: Library,
+    select: (Episode) -> Unit,
+    podcastDetail: Boolean = false,
+    inPlaylist: Boolean = false,
+) {
     val isActive = playback.active && playback.episode?.id == episode.id
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (podcastDetail) Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(secondary(0.065f))
+                    .padding(12.dp)
+                else Modifier
+            )
+    ) {
+        TitleAndActions(
+            title = {
+                Title(episode, isActive, podcastDetail) { if (isActive) playback.pause() else select(episode) }
+            },
+            actions = { Actions(episode, library, inPlaylist) },
+        )
+    }
+}
+
+/**
+ * Zoals ViewThatFits op iOS: de knoppen staan naast de titel als de titel dan nog minstens
+ * 186 punten breed is (meegeschaald met de lettergrootte). Anders, bij grote letters, schuiven
+ * de knoppen onder de titel, rechts uitgelijnd.
+ */
+@Composable
+private fun TitleAndActions(title: @Composable () -> Unit, actions: @Composable () -> Unit) {
+    Layout(contents = listOf(title, actions)) { (titleParts, actionParts), constraints ->
+        val buttons = actionParts.first().measure(Constraints())
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else buttons.width + 186.dp.roundToPx()
+        val gap = 20.dp.roundToPx()
+        val minimumTitleWidth = (186.dp * fontScale).roundToPx()
+        val room = width - buttons.width - gap
+        if (room >= minimumTitleWidth) {
+            val text = titleParts.first().measure(Constraints.fixedWidth(room))
+            val height = maxOf(text.height, buttons.height)
+            layout(width, height) {
+                text.place(0, (height - text.height) / 2)
+                buttons.place(width - buttons.width, (height - buttons.height) / 2)
+            }
+        } else {
+            val text = titleParts.first().measure(Constraints.fixedWidth(width))
+            val spacing = 6.dp.roundToPx()
+            layout(width, text.height + spacing + buttons.height) {
+                text.place(0, 0)
+                buttons.place(width - buttons.width, text.height + spacing)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Title(episode: Episode, isActive: Boolean, podcastDetail: Boolean, onClick: () -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (podcastDetail) 16.dp else 0.dp))
+            .heightIn(min = 48.dp)
             .clickable(
                 role = Role.Button,
                 onClickLabel = stringResource(if (isActive) R.string.pauses_episode else R.string.plays_episode),
-            ) { if (isActive) playback.pause() else select(episode) }
-            .then(
-                if (podcastDetail) Modifier
-                    .background(Secondary.copy(alpha = 0.065f))
-                    .padding(12.dp)
-                else Modifier
-            )
-            .heightIn(min = 48.dp),
+                onClick = onClick,
+            ),
     ) {
         if (podcastDetail) {
             Box(
@@ -93,6 +152,32 @@ fun EpisodeRow(episode: Episode, playback: Playback, select: (Episode) -> Unit, 
             if (!podcastDetail) {
                 Text(episode.show, style = MaterialTheme.typography.bodySmall, color = Secondary)
             }
+        }
+    }
+}
+
+@Composable
+private fun Actions(episode: Episode, library: Library, inPlaylist: Boolean) {
+    val added = episode.id in library.playlistIDs
+    val label = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) { library.startTogglePlaylist(episode) }
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                when {
+                    !added -> LightpodIcons.AddCircle
+                    inPlaylist -> LightpodIcons.RemoveCircle
+                    else -> LightpodIcons.CheckCircle
+                },
+                contentDescription = null,
+                tint = if (added) Teal else Secondary,
+            )
         }
     }
 }

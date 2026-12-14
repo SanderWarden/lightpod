@@ -41,7 +41,7 @@ import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 
-// Tegenhanger van ContentView.swift: de drie tabbladen. Playlist is nog leeg.
+// Tegenhanger van ContentView.swift: de drie tabbladen.
 
 private enum class Destination(@StringRes val title: Int) {
     Episodes(R.string.tab_episodes),
@@ -97,12 +97,11 @@ fun LightpodApp(library: Library, playback: Playback) {
                         playback.select(episode)
                         select(Destination.Episodes)
                     }
-                    else -> Text(
-                        text = stringResource(destination.title),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(24.dp),
-                    )
+                    // Vanuit de playlist kiezen: na afloop volgt de volgende, en je gaat naar Episodes.
+                    else -> PlaylistScreen(library, playback) { episode ->
+                        playback.playFromPlaylist(episode, library)
+                        select(Destination.Episodes)
+                    }
                 }
             }
         }
@@ -131,7 +130,7 @@ private fun RowScope.TabButton(destination: Destination, selected: Boolean, onCl
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = if (selected) MaterialTheme.colorScheme.onBackground
-            else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            else Secondary,
         )
     }
 }

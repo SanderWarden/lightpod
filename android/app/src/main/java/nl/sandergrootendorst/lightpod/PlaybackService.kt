@@ -46,7 +46,8 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
         .build()
 
     /** Wat de dienst aan de melding en het vergrendelscherm geeft. */
-    val session: Player = SessionPlayer(exo)
+    private val sessionPlayer = SessionPlayer(exo)
+    val session: Player get() = sessionPlayer
 
     lateinit var playback: Playback
 
@@ -85,6 +86,8 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
         exo.clearMediaItems()
     }
 
+    override fun advancingChanged() = sessionPlayer.refresh()
+
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (isPlaying) listener?.onPlaying()
     }
@@ -114,11 +117,39 @@ class MediaPlayer(private val context: Context) : AudioPlayer, Player.Listener {
      * net als de MPRemoteCommandCenter-opdrachten op iOS.
      */
     private inner class SessionPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
+        /** De laatste toestand met een aflevering erin, voor tijdens de overstap naar de volgende. */
+        private var lastLoaded: State? = null
+
+        fun refresh() = invalidateState()
+
         override fun getState(): State {
-            val state = super.getState()
+            val actual = super.getState()
+            if (!actual.timeline.isEmpty) lastLoaded = actual
+            val state = handover(actual) ?: actual
             val commands = Player.Commands.Builder()
             for (command in ALLOWED) if (state.availableCommands.contains(command)) commands.add(command)
             return state.buildUpon().setAvailableCommands(commands.build()).build()
+        }
+
+        /**
+         * Speelt de volgende aflevering uit de playlist na afloop (Playback.advancing), dan ziet de melding
+         * de speler tijdens de overstap als "aan het laden". Anders haalt Media3 de dienst meteen van de
+         * voorgrond, en vanaf Android 12 mag een app op de achtergrond daar niet meer terug: dan zou de
+         * volgende aflevering met het scherm uit niet starten.
+         */
+        private fun handover(actual: State): State? {
+            if (!::playback.isInitialized) return null
+            val engaged = actual.playWhenReady &&
+                (actual.playbackState == Player.STATE_READY || actual.playbackState == Player.STATE_BUFFERING)
+            val holding = playback.advancing ||
+                (actual.playbackState == Player.STATE_ENDED && playback.continuesAfterEnd)
+            if (engaged || !holding) return null
+            val base = if (!actual.timeline.isEmpty) actual else lastLoaded ?: return null
+            return base.buildUpon()
+                .setPlayWhenReady(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setPlaybackState(Player.STATE_BUFFERING)
+                .setPlayerError(null)
+                .build()
         }
 
         override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {

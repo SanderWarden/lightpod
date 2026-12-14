@@ -1,0 +1,28 @@
+package nl.sandergrootendorst.lightpod
+
+// De meldingen van Library en Playback. De zinnen zelf staan in res/values/strings.xml
+// (zie ui/Messages.kt), met dezelfde tekst als op iOS. Zo blijven Library en Playback
+// zonder telefoon te testen, en is vertalen later alleen een kwestie van strings.xml.
+
+sealed interface Message {
+    /** "Couldn’t open your episode library. …" met de foutmelding erachter. */
+    data class LibraryUnavailable(val detail: String) : Message
+
+    /** "Couldn’t refresh episodes for …." */
+    data class RefreshFailed(val title: String) : Message
+
+    /** Een foutmelding van het systeem zelf (error.localizedDescription op iOS). */
+    data class Error(val detail: String) : Message
+
+    /** "Couldn’t save your playlist." */
+    data object PlaylistNotSaved : Message
+
+    /** "Couldn’t save your listening history." */
+    data object HistoryNotSaved : Message
+
+    /** "Couldn’t restore your listening position." */
+    data object PositionNotRestored : Message
+
+    /** "Couldn’t play this episode. Check your connection and try again." */
+    data object PlayFailed : Message
+}
