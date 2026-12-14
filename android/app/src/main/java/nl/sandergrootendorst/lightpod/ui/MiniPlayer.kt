@@ -70,14 +70,14 @@ import java.util.Date
 import java.util.Locale
 
 // Tegenhanger van de minispeler onderaan (boven de tabbladen), playbackStatus, sleepTimerMenu,
-// forwardButton en PlaybackBar in ContentView.swift (iOS tot en met 86c484e). De balk loopt
+// forwardButton en PlaybackBar in ContentView.swift (iOS tot en met 0497cbe). De balk loopt
 // alleen mee zolang de app in beeld is (Playback.setVisible); op de achtergrond niet.
 
 /**
- * De minispeler onderaan elk tabblad, zodra er een aflevering gekozen is: podcast, titel, status,
- * slaaptimer, 15 seconden terug en vooruit, afspelen/pauze en de schuifbalk. Na een fout staat er
- * alleen Retry. Sinds iOS 5185960 staan de tabbladen eronder; die zorgen voor de ruimte boven de
- * navigatiebalk.
+ * De minispeler onderaan elk tabblad, zodra er een aflevering gekozen is: bovenaan podcast en titel
+ * over de volle breedte, daaronder status, slaaptimer, 15 seconden terug en vooruit, afspelen/pauze,
+ * en dan de schuifbalk. Na een fout staat er alleen Retry. Sinds iOS 5185960 staan de tabbladen
+ * eronder; die zorgen voor de ruimte boven de navigatiebalk.
  */
 @Composable
 fun MiniPlayer(playback: Playback) {
@@ -91,12 +91,8 @@ fun MiniPlayer(playback: Playback) {
     ) {
         HorizontalDivider()
         val width = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 20.dp)
-        Row(
-            width.padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(width.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     episode.show,
                     style = MaterialTheme.typography.bodySmall,
@@ -112,29 +108,35 @@ fun MiniPlayer(playback: Playback) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                PlaybackStatus(playback)
             }
-            SleepTimerButton(playback)
-            if (playback.playbackFailed) {
-                // Na een fout: alleen opnieuw proberen.
-                OutlinedButton(
-                    onClick = playback::play,
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = secondary(0.15f), contentColor = Mint),
-                    border = null,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.retry)) }
-            } else {
-                // 15 terug zonder rondje, 15 vooruit met rondje, zoals op iOS.
-                RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind) { Fifteen(forward = false) }
-                RoundButton(stringResource(R.string.forward_15_seconds), Color.White.copy(alpha = 0.13f), playback::forward) {
-                    Fifteen(forward = true)
-                }
-                RoundButton(
-                    label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
-                    background = Mint,
-                    onClick = playback::toggle,
-                ) {
-                    Icon(if (playback.active) LightpodIcons.Pause else LightpodIcons.Play, contentDescription = null, tint = Color.Black)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) { PlaybackStatus(playback) }
+                SleepTimerButton(playback)
+                if (playback.playbackFailed) {
+                    // Na een fout: alleen opnieuw proberen.
+                    OutlinedButton(
+                        onClick = playback::play,
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = secondary(0.15f), contentColor = Mint),
+                        border = null,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.retry)) }
+                } else {
+                    // 15 terug zonder rondje, 15 vooruit met rondje, zoals op iOS.
+                    RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind) { Fifteen(forward = false) }
+                    RoundButton(stringResource(R.string.forward_15_seconds), Color.White.copy(alpha = 0.13f), playback::forward) {
+                        Fifteen(forward = true)
+                    }
+                    RoundButton(
+                        label = stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
+                        background = Mint,
+                        onClick = playback::toggle,
+                    ) {
+                        Icon(if (playback.active) LightpodIcons.Pause else LightpodIcons.Play, contentDescription = null, tint = Color.Black)
+                    }
                 }
             }
         }
