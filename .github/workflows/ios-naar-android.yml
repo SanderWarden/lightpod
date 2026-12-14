@@ -80,7 +80,8 @@ jobs:
           echo "Laatst overgezette iOS-commit: $stand"
 
           paden=(-- . ':(exclude)android' ':(exclude).github')
-          commits=$(git log --reverse --format='%h %s' "$stand..origin/main" "${paden[@]}")
+          # Zonder merge-commits: het mergen van een PR die al is overgezet brengt niets nieuws mee.
+          commits=$(git log --no-merges --reverse --format='%h %s' "$stand..origin/main" "${paden[@]}")
           if [ -z "$commits" ]; then
             echo "Geen nieuwe iOS-commits sinds $stand."
             echo "werk=nee" >> "$GITHUB_OUTPUT"
@@ -89,7 +90,7 @@ jobs:
           echo "Nieuwe iOS-commits:"
           echo "$commits"
 
-          nieuwste=$(git log -1 --format=%H "$stand..origin/main" "${paden[@]}")
+          nieuwste=$(git log --no-merges -1 --format=%H "$stand..origin/main" "${paden[@]}")
           nieuwste=${nieuwste:0:7}
           branch="android-ios-$nieuwste"
           if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
