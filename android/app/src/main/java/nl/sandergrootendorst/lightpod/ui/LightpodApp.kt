@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,11 +42,17 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import kotlin.math.abs
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
@@ -53,8 +61,8 @@ import nl.sandergrootendorst.lightpod.R
 
 private enum class Destination(@StringRes val title: Int) {
     Episodes(R.string.tab_episodes),
-    Podcasts(R.string.tab_podcasts),
-    Playlist(R.string.tab_playlist),
+    Podcasts(R.string.tab_shows),
+    Playlist(R.string.tab_playlists),
 }
 
 @Composable
@@ -72,8 +80,12 @@ fun LightpodApp(library: Library, playback: Playback) {
             snapshotFlow { library.archiveVersion }.drop(1).collect { catalog.archiveChanged() }
         }
 
+        val focus = LocalFocusManager.current
+
         fun select(item: Destination) {
             library.listDate = System.currentTimeMillis()
+            // Van tabblad wisselen sluit het toetsenbord (sinds iOS c73fe4c).
+            if (item != destination) focus.clearFocus()
             destination = item
         }
 
@@ -100,24 +112,40 @@ fun LightpodApp(library: Library, playback: Playback) {
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .dismissKeyboardOnSwipeDown(enabled = catalog.searching) { focus.clearFocus() }
         ) {
-            Box(
+            Column(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .graphicsLayer { translationX = backProgress * 36.dp.toPx() },
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
             ) {
-                when {
-                    destination == Destination.Episodes ->
-                        EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
-                    !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
-                        Progress(stringResource(R.string.loading_library))
+                // De naam van het tabblad als grote titel bovenaan (sinds iOS 21e6f63).
+                Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp), contentAlignment = Alignment.TopCenter) {
+                    Text(
+                        stringResource(destination.title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.content().semantics { heading() },
+                    )
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = backProgress * 36.dp.toPx() },
+                ) {
+                    when {
+                        destination == Destination.Episodes ->
+                            EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
+                        !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
+                            Progress(stringResource(R.string.loading_library))
+                        }
+                        // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
+                        destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback)
+                        // Vanuit de playlist kiezen: na afloop volgt de volgende.
+                        else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
                     }
-                    // Na kiezen blijf je op dit tabblad; de minispeler onderaan laat zien wat speelt (iOS a1a3bff).
-                    destination == Destination.Podcasts -> CatalogScreen(library, catalog, playback, playback::select)
-                    // Vanuit de playlist kiezen: na afloop volgt de volgende.
-                    else -> PlaylistScreen(library, playback) { episode -> playback.playFromPlaylist(episode, library) }
                 }
             }
             // De minispeler onder elk tabblad, en daaronder de tabbladen (sinds iOS 5185960).
@@ -137,6 +165,28 @@ fun LightpodApp(library: Library, playback: Playback) {
         }
     }
 }
+
+/**
+ * Zoals het veeggebaar in ContentView.swift (sinds iOS c73fe4c): staat het toetsenbord open voor het
+ * zoekveld en veeg je duidelijk naar beneden (meer dan 24 punten, en vooral verticaal), dan gaat het dicht.
+ * Het gebaar wordt alleen bekeken, niet afgepakt: de lijst scrollt gewoon mee.
+ */
+private fun Modifier.dismissKeyboardOnSwipeDown(enabled: Boolean, dismiss: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(Unit) {
+        val threshold = 24.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val delta = change.position - down.position
+                if (delta.y > threshold && delta.y > 1.5f * abs(delta.x)) {
+                    dismiss()
+                    break
+                }
+            }
+        }
+    }
 
 // Zoals tabButton in ContentView.swift: lichte teal achtergrond en een teal streep van 3 punten boven het gekozen tabblad
 // (sinds iOS 5185960 staan de tabbladen onderaan, met de streep aan de bovenkant).

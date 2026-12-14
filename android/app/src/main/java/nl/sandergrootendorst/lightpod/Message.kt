@@ -31,4 +31,7 @@ sealed interface Message {
 
     /** "Couldn’t play this episode. Check your connection and try again." */
     data object PlayFailed : Message
+
+    /** "Couldn’t load the next episode." (sinds iOS b6ced42) */
+    data object NextEpisodeFailed : Message
 }

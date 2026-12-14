@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Lightpod</string>
     <string name="tab_episodes">Episodes</string>
-    <string name="tab_podcasts">Podcasts</string>
-    <string name="tab_playlist">Playlist</string>
+    <string name="tab_shows">Shows</string>
+    <string name="tab_playlists">Playlists</string>
     <string name="loading_library">Loading library…</string>
 
     <!-- Episodes -->
@@ -61,11 +61,15 @@
     <string name="history_not_saved">Couldn’t save your listening history.</string>
     <string name="position_not_restored">Couldn’t restore your listening position.</string>
     <string name="play_failed">Couldn’t play this episode. Check your connection and try again.</string>
+    <string name="next_episode_failed">Couldn’t load the next episode.</string>
 
     <!-- Podcasts -->
     <string name="search_placeholder">Podcast name or RSS link</string>
     <string name="clear_search">Clear search</string>
     <string name="search">Search</string>
+    <string name="search_region">Search region</string>
+    <string name="device_region">Device region</string>
+    <string name="close">Close</string>
     <string name="back">Back</string>
     <string name="follow">Follow</string>
     <string name="unfollow">Unfollow</string>

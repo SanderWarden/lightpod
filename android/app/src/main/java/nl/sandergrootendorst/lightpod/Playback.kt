@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -96,6 +97,18 @@ sealed interface SleepTimer {
     /** Pauzeert aan het eind van deze aflevering, zonder door te gaan in de playlist. */
     data object EpisodeEnd : SleepTimer
 }
+
+/** Zoekt de aflevering na de gegeven aflevering, of null als er niets meer komt (NextEpisode op iOS). */
+typealias NextEpisode = suspend (Episode) -> Episode?
+
+/** De aflevering na [current] in [episodes], of null als hij de laatste is of er niet in staat (Playback.successor op iOS). */
+fun successor(current: Episode, episodes: List<Episode>): Episode? {
+    val index = episodes.indexOfFirst { it.id == current.id }
+    return if (index >= 0) episodes.getOrNull(index + 1) else null
+}
+
+/** Na afloop de volgende uit een vaste lijst [episodes] (zoals de afleveringen op een podcastpagina). */
+fun nextIn(episodes: List<Episode>): NextEpisode = { current -> successor(current, episodes) }
 
 /** Waar de laatst gekozen aflevering bewaard wordt (UserDefaults "episode" op iOS). */
 interface PlaybackSettings {
@@ -193,13 +206,17 @@ class Playback(
     private var visible = false
     private var ticker: Job? = null
 
-    /** Gezet als je vanuit de playlist speelt: dan start na afloop de volgende (playlistLibrary op iOS). */
-    private var playlistLibrary: Library? = null
+    /**
+     * Wat er na afloop komt (nextEpisode op iOS, sinds b6ced42): elke lijst geeft bij het kiezen mee
+     * hoe je de aflevering erna vindt, zodat het afspelen in die lijst doorgaat.
+     */
+    private var nextEpisode: NextEpisode? = null
+    private var advanceJob: Job? = null
 
     /**
-     * Nieuw ten opzichte van iOS: true van het einde van een aflevering tot de volgende uit de playlist
-     * klinkt. Zolang blijft de melding staan, zodat Android de app op de achtergrond laat doorspelen
-     * (PLAN.md, hoofdstuk 3). Pauze, een fout of een andere keuze zet hem weer uit.
+     * Nieuw ten opzichte van iOS: true van het einde van een aflevering tot de volgende klinkt.
+     * Zolang blijft de melding staan, zodat Android de app op de achtergrond laat doorspelen
+     * (PLAN.md, hoofdstuk 3). Pauze, een fout, het einde van de lijst of een andere keuze zet hem weer uit.
      */
     var advancing = false
         private set(value) {
@@ -208,16 +225,11 @@ class Playback(
             player.advancingChanged()
         }
 
-    /** Er speelt een aflevering uit de playlist met nog een volgende erachter. */
-    val continuesAfterEnd: Boolean get() = active && sleepTimer != SleepTimer.EpisodeEnd && nextInPlaylist() != null
-
-    private fun nextInPlaylist(): Pair<Episode, Library>? {
-        val library = playlistLibrary ?: return null
-        val current = episode ?: return null
-        val list = library.playlist
-        val index = list.indexOfFirst { it.id == current.id }
-        return if (index >= 0 && index + 1 < list.size) list[index + 1] to library else null
-    }
+    /**
+     * Er speelt een aflevering die na afloop door kan gaan in zijn lijst. Of er echt een volgende is,
+     * blijkt pas aan het eind; is er geen, dan laat [advancing] de melding meteen weer los.
+     */
+    val continuesAfterEnd: Boolean get() = active && sleepTimer != SleepTimer.EpisodeEnd && nextEpisode != null
 
     init {
         episode = settings.episode?.let {
@@ -232,12 +244,13 @@ class Playback(
     }
 
     /** Spelen vanuit de playlist: na afloop start automatisch de volgende aflevering uit de playlist. */
-    fun playFromPlaylist(next: Episode, library: Library) = choose(next, library)
+    fun playFromPlaylist(next: Episode, library: Library) = select(next) { current -> successor(current, library.playlist) }
 
-    fun select(next: Episode) = choose(next, null)
+    /** Kiest [next]; na afloop speelt de aflevering die [nextEpisode] geeft. Zonder [nextEpisode] stopt het daar. */
+    fun select(next: Episode, nextEpisode: NextEpisode? = null) = choose(next, nextEpisode)
 
-    private fun choose(next: Episode, library: Library?, handover: Boolean = false) {
-        playlistLibrary = library
+    private fun choose(next: Episode, nextEpisode: NextEpisode?, handover: Boolean = false) {
+        this.nextEpisode = nextEpisode
         advancing = handover
         if (next.id != episode?.id) {
             if (sleepTimer == SleepTimer.EpisodeEnd) cancelSleepTimer()
@@ -261,13 +274,34 @@ class Playback(
 
     override fun onEnded() {
         val stopHere = sleepTimer == SleepTimer.EpisodeEnd
-        val next = if (stopHere) null else nextInPlaylist()
-        advancing = next != null
+        val nextEpisode = if (stopHere) null else nextEpisode
+        val current = episode
+        advancing = nextEpisode != null && current != null
         halt()
         seek(0)
         unload()
         if (stopHere) cancelSleepTimer()
-        if (next != null) choose(next.first, next.second, handover = true) else playlistLibrary = null
+        if (nextEpisode == null || current == null) return
+        // De volgende opzoeken kan even duren (in het archief); pauze of afspelen breekt het af, zoals op iOS.
+        // Meteen beginnen: staat de volgende al in een lijst in het geheugen, dan start hij zonder omweg.
+        advanceJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val next = try {
+                nextEpisode(current)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                advanceJob = null
+                advancing = false
+                message = Message.NextEpisodeFailed
+                return@launch
+            }
+            advanceJob = null
+            if (next == null || next.id == current.id) {
+                advancing = false
+                return@launch
+            }
+            choose(next, nextEpisode, handover = true)
+        }
     }
 
     override fun onFailed() = fail()
@@ -319,6 +353,11 @@ class Playback(
         history?.join()
     }
 
+    /** Voor de tests: wacht tot de volgende aflevering is opgezocht. */
+    internal suspend fun awaitAdvance() {
+        advanceJob?.join()
+    }
+
     private fun restoreOffset() {
         selection += 1
         val current = selection
@@ -353,6 +392,7 @@ class Playback(
     fun toggle() = if (active) pause() else play()
 
     fun play() {
+        stopAdvancing()
         val episode = episode ?: return
         if (active) return
         // Liep de slaaptimer af terwijl de telefoon sliep, dan is hij al voorbij (zoals op iOS).
@@ -391,8 +431,15 @@ class Playback(
     }
 
     fun pause() {
+        stopAdvancing()
         advancing = false
         halt()
+    }
+
+    /** Breekt het opzoeken van de volgende aflevering af (advanceTask op iOS). */
+    private fun stopAdvancing() {
+        advanceJob?.cancel()
+        advanceJob = null
     }
 
     private fun endStartupTrace(outcome: String) {

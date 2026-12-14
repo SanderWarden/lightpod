@@ -114,6 +114,7 @@ class CatalogTest {
         )
         assertEquals("https://img.example.com/itunes.png", content.cover)
         assertEquals(Catalog.coverName("https://img.example.com/itunes.png"), content.episodes[0].coverFile)
+        assertEquals("waar het hoesje vandaan komt (iOS 21e6f63)", "https://img.example.com/itunes.png", content.episodes[0].coverURL)
     }
 
     @Test
@@ -130,6 +131,7 @@ class CatalogTest {
         val content = Catalog.parseFeed(feed(item(1)), FEED)
         assertNull(content.cover)
         assertNull(content.episodes[0].coverFile)
+        assertNull(content.episodes[0].coverURL)
     }
 
     @Test
@@ -177,7 +179,7 @@ class CatalogTest {
     @Test
     fun searchKeepsOnlyResultsWithAFeed() {
         val json = """{"resultCount":3,"results":[
-            {"collectionId":1,"collectionName":"Made Up Radio","feedUrl":"https://feeds.example.com/one.xml"},
+            {"collectionId":1,"collectionName":"Made Up Radio","feedUrl":"https://feeds.example.com/one.xml","artworkUrl60":"https://img.example.com/one-60.jpg"},
             {"collectionId":2,"collectionName":"No Feed Show"},
             {"collectionId":3,"collectionName":"Another Pretend Show","feedUrl":"https://feeds.example.com/three.xml","artistName":"Nobody"}
         ]}"""
@@ -185,6 +187,8 @@ class CatalogTest {
         assertEquals(listOf(1L, 3L), shows.map { it.id })
         assertEquals("Made Up Radio", shows[0].collectionName)
         assertEquals("https://feeds.example.com/three.xml", shows[1].feedUrl)
+        assertEquals("het kleine hoesje (iOS 21e6f63)", "https://img.example.com/one-60.jpg", shows[0].artworkUrl60)
+        assertNull(shows[1].artworkUrl60)
     }
 
     @Test
@@ -207,7 +211,7 @@ class CatalogTest {
 
     @Test
     fun episodeSurvivesStorage() {
-        val episode = Episode("T", "S", "https://a/b.mp3", null, FEED, "cover-x.png", 1L, 2L)
+        val episode = Episode("T", "S", "https://a/b.mp3", null, FEED, "cover-x.png", 1L, 2L, "https://img.example.com/x.png")
         assertEquals(episode, Episode.fromJson(episode.toJson()))
         val bare = Episode("T", "S", "https://a/b.mp3")
         assertEquals(bare, Episode.fromJson(bare.toJson()))
