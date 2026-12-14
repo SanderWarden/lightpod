@@ -114,6 +114,16 @@ object Catalog {
 
     /** Haalt een feed op. Geeft null als de server 304 (ongewijzigd) antwoordt op meegestuurde validators. */
     suspend fun episodes(url: String, validators: FeedValidators = FeedValidators()): FeedContent? =
+        try {
+            readFeed(url, validators)
+        } catch (error: IOException) {
+            // Modern Android can reject a cleartext connection before a server can redirect it.
+            if (!url.startsWith("http://", ignoreCase = true) ||
+                error.message?.contains("cleartext", ignoreCase = true) != true) throw error
+            readFeed("https:" + url.substringAfter(':'), validators)
+        }
+
+    private suspend fun readFeed(url: String, validators: FeedValidators): FeedContent? =
         request(url, validators) { connection ->
             val status = connection.responseCode
             feedResponse(
