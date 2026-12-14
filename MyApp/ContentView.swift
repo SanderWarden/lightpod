@@ -319,42 +319,45 @@ private struct EpisodeRow: View {
         Button {
             if isActive { playback.pause() } else { select(episode) }
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(episode.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(isCurrent ? Color.lightpodAccent : Color.white)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .multilineTextAlignment(.leading)
-                HStack(spacing: 5) {
-                    if isCurrent {
-                        Image(systemName: "chart.bar.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color.lightpodAccent)
-                            .accessibilityHidden(true)
-                    }
-                    Text(details)
-                        .font(.caption)
-                        .foregroundStyle(Color.metaGray)
-                        .lineLimit(1)
-                    if busy {
-                        ProgressView().controlSize(.mini)
-                    } else if saved {
-                        Image(systemName: "arrow.down.to.line")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.lightpodAccent)
-                            .accessibilityLabel("Downloaded")
-                    }
-                    if added {
-                        Image(systemName: "text.badge.checkmark")
-                            .font(.system(size: 10, weight: .semibold))
+            HStack(spacing: 10) {
+                CoverThumbnail(file: episode.coverFile, url: episode.coverURL, size: 56)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(episode.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(isCurrent ? Color.lightpodAccent : Color.white)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 5) {
+                        if isCurrent {
+                            Image(systemName: "chart.bar.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.lightpodAccent)
+                                .accessibilityHidden(true)
+                        }
+                        Text(details)
+                            .font(.caption)
                             .foregroundStyle(Color.metaGray)
-                            .accessibilityLabel("In playlist")
+                            .lineLimit(1)
+                        if busy {
+                            ProgressView().controlSize(.mini)
+                        } else if saved {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color.lightpodAccent)
+                                .accessibilityLabel("Downloaded")
+                        }
+                        if added {
+                            Image(systemName: "text.badge.checkmark")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color.metaGray)
+                                .accessibilityLabel("In playlist")
+                        }
                     }
                 }
             }
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
