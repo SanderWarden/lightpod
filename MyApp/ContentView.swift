@@ -70,7 +70,7 @@ struct ContentView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlists")
-                .font(.system(size: 22, weight: .bold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -204,7 +204,7 @@ private struct EpisodesList<Invitation: View>: View {
                     }
                     if more {
                         Button("Show More Episodes") { pages += 1 }
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.footnote.weight(.medium))
                             .foregroundStyle(Color.lightpodAccent)
                             .disabled(pages > (rows.count + 49) / 50)
                             .listRowSeparator(.hidden)
@@ -218,11 +218,11 @@ private struct EpisodesList<Invitation: View>: View {
             if !downloads.isEmpty {
                 HStack {
                     Text("Downloads")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text(downloads.count, format: .number)
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(Color.metaGray)
                 }
                 .padding(.top, 14)
@@ -309,7 +309,7 @@ private struct EpisodeRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(episode.title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(isCurrent ? Color.lightpodAccent : Color.white)
                     .lineLimit(2)
                     .truncationMode(.tail)
@@ -322,7 +322,7 @@ private struct EpisodeRow: View {
                             .accessibilityHidden(true)
                     }
                     Text(details)
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(Color.metaGray)
                         .lineLimit(1)
                     if busy {
@@ -596,7 +596,7 @@ private struct CatalogView: View {
                             }
                             if moreEpisodes, !downloadsOnly, let feedURL {
                                 Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.footnote.weight(.medium))
                                     .foregroundStyle(Color.lightpodAccent)
                                     .disabled(loading)
                                     .listRowSeparator(.hidden)
@@ -762,6 +762,7 @@ extension ShapeStyle where Self == Color {
 private struct PlayerBar: View {
     let playback: Playback
     let episode: Episode
+    @ScaledMetric(relativeTo: .subheadline) private var titleSize = 14.0
     let open: () -> Void
 
     var body: some View {
@@ -772,11 +773,11 @@ private struct PlayerBar: View {
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(episode.title)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: titleSize, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(status)
-                            .font(.system(size: 12))
+                            .font(.caption)
                             .foregroundStyle(playback.playbackFailed ? Color.white : Color.metaGray)
                             .lineLimit(1)
                     }
@@ -788,7 +789,7 @@ private struct PlayerBar: View {
                 if playback.playbackFailed {
                     Button("Retry") { playback.play() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.lightpodAccent)
                         .frame(minWidth: 44, minHeight: 44)
                 } else {
@@ -850,15 +851,22 @@ private struct PlayerSheet: View {
     let playback: Playback
     let library: Library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var notesOpen = false
 
     var body: some View {
         Group {
             if let episode = playback.episode {
-                content(episode)
+                ViewThatFits(in: .vertical) {
+                    content(episode)
+                    ScrollView { content(episode) }
+                }
             }
         }
-        .presentationDetents([.medium])
+        .sheet(isPresented: $notesOpen) {
+            ShowNotes(html: playback.episode?.notes ?? "")
+        }
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(.black)
     }
@@ -868,10 +876,10 @@ private struct PlayerSheet: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(details(episode))
-                        .font(.system(size: 12))
+                        .font(.caption)
                         .foregroundStyle(Color.metaGray)
                     Text(episode.title)
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.title3.weight(.bold))
                         .foregroundStyle(.white)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
@@ -902,9 +910,7 @@ private struct PlayerSheet: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
-        .sheet(isPresented: $notesOpen) {
-            ShowNotes(html: episode.notes ?? "")
-        }
+
     }
 
     private func details(_ episode: Episode) -> String {
@@ -920,7 +926,7 @@ private struct PlayerSheet: View {
             if playback.playbackFailed {
                 Button("Retry") { playback.play() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(Color.lightpodAccent)
                     .frame(minWidth: 44, minHeight: 44)
             } else {
@@ -1037,7 +1043,7 @@ private struct ShowNotes: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Show notes")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { dismiss() } label: {
@@ -1052,7 +1058,7 @@ private struct ShowNotes: View {
             }
             ScrollView {
                 Text(Self.text(html))
-                    .font(.system(size: 15))
+                    .font(.subheadline)
                     .lineSpacing(5)
                     .foregroundStyle(Color.notesGray)
                     .frame(maxWidth: .infinity, alignment: .leading)
