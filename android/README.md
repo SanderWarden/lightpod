@@ -10,7 +10,16 @@ Bij elke wijziging in `android/` bouwt GitHub een test-APK. Die vind je onder **
 
 Het logo staat in `lightpod.svg`; het app-icoon (`app/src/main/res/drawable/ic_launcher_*.xml`) is daaruit gemaakt.
 
-Een test-APK heeft voorlopig steeds een andere testsleutel. Verwijder de oude app daarom eerst voordat je een nieuwe installeert.
+Zolang er geen vaste testsleutel is, heeft elke test-APK een andere sleutel. Android weigert dan een update met een andere sleutel, dus moet de oude app eerst weg (en daarmee je gegevens).
+
+Een vaste testsleutel maakt Sander één keer (alleen hij kan secrets aanmaken):
+
+```
+keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+base64 -i debug.keystore | tr -d '\n'
+```
+
+Zet de uitvoer van de tweede regel in GitHub → Settings → Secrets and variables → Actions als `LIGHTPOD_DEBUG_KEYSTORE_BASE64`. Dit is een testsleutel met het standaardwachtwoord van Android, niet de sleutel voor Google Play. Na de eerstvolgende test-APK hoeft de app daarna nooit meer verwijderd te worden voor een update.
 
 ## Zelf bouwen
 
