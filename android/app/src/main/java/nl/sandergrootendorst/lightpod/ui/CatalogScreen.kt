@@ -73,7 +73,7 @@ import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.Show
 import nl.sandergrootendorst.lightpod.feedLink
-import nl.sandergrootendorst.lightpod.nextIn
+import nl.sandergrootendorst.lightpod.PlaybackSource
 
 /**
  * De toestand van CatalogView in ContentView.swift. Hij leeft zo lang als de app, zodat een
@@ -274,10 +274,15 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                     items(displayed) { episode ->
                         Box(Modifier.content()) {
                             EpisodeRow(episode, playback, library, podcastDetail = true, select = { selected ->
-                                // Na afloop verder in deze lijst (sinds iOS b6ced42): bij een gevolgde podcast
-                                // uit het archief (ook voorbij de getoonde afleveringen), anders uit wat er staat.
-                                val archived = !onlyDownloads && library.follows.any { it.url == feedURL }
-                                playback.select(selected, if (archived && feedURL != null) library.nextInFeed(feedURL) else nextIn(displayed))
+                                // Na afloop verder in deze lijst, ook na een herstart (sinds iOS 50d7d2f): alleen de
+                                // downloads van deze podcast; bij een gevolgde podcast het archief (ook voorbij de
+                                // getoonde afleveringen); anders de getoonde afleveringen.
+                                when {
+                                    onlyDownloads -> playback.select(selected, PlaybackSource.DownloadedShow(feedURL, showName))
+                                    feedURL != null && library.follows.any { it.url == feedURL } ->
+                                        playback.select(selected, PlaybackSource.Feed(feedURL))
+                                    else -> playback.selectPreview(selected, displayed)
+                                }
                             })
                         }
                     }

@@ -32,6 +32,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Edit (vanaf twee): slepen in een andere volgorde, bewaard (sinds `3704d72`). | Hetzelfde, met een greep rechts; TalkBack heeft Move up en Move down. | = | |
 | Vegen: Remove from playlist, helemaal doorvegen haalt eruit. | Hetzelfde. | = | |
 | Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
+| Na een herstart verder in dezelfde lijst (sinds `50d7d2f`). | Hetzelfde. | = | |
 
 ## Afleveringsregel
 
@@ -62,6 +63,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Schuifbalk en resttijd lopen alleen mee als de app in beeld is. | Hetzelfde (`Playback.setVisible`). | = | |
 | Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |
 | "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
+| Hapert een stream 8 seconden: Retry (sinds `50d7d2f`). | Hetzelfde; telt ook wachten na schuiven tijdens het spelen. | ≈ | |
 | Na kiezen blijf je op het tabblad. | Hetzelfde. | = | |
 | Na herstart weet de app de laatst gekozen aflevering. | Hetzelfde. | = | |
 | Doorverwijzingen van http naar https bij audio worden gevolgd. | Hetzelfde (sinds fase 4 apart aangezet; Android doet het niet vanzelf). | = | |

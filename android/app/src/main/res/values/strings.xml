@@ -79,6 +79,7 @@
     <string name="position_not_restored">Couldn’t restore your listening position.</string>
     <string name="play_failed">Couldn’t play this episode. Check your connection and try again.</string>
     <string name="next_episode_failed">Couldn’t load the next episode.</string>
+    <string name="show_queue_not_saved">Couldn’t save the show queue.</string>
 
     <!-- Podcasts -->
     <string name="search_placeholder">Podcast name or RSS link</string>

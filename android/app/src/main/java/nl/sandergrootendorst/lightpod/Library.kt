@@ -309,21 +309,6 @@ class Library(
         }
     }
 
-    // Na afloop verder in de lijst waaruit je koos (sinds iOS b6ced42). Elke lijst zoekt zelf zijn volgende.
-
-    /** Recent Episodes: de volgende in die lijst, zoals hij gold op moment [date] (listDate). */
-    fun nextRecent(date: Long): NextEpisode = { current ->
-        withContext(io) { archive.recent(now = date, limit = 1, after = current).firstOrNull() }
-    }
-
-    /** Een gevolgde podcast: de volgende (oudere) aflevering van die feed uit het archief. */
-    fun nextInFeed(feed: String): NextEpisode = { current ->
-        withContext(io) { archive.episodes(feed, after = current, limit = 1).firstOrNull() }
-    }
-
-    /** Downloads: de volgende download, zoals de lijst er aan het eind van de aflevering uitziet. */
-    val nextDownload: NextEpisode = { current -> successor(current, saved) }
-
     private val coverLoads = HashMap<String, Deferred<File?>>()
 
     /**

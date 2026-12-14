@@ -57,9 +57,14 @@ fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java
         // Downloads in de opslag van de app (map Podcasts), niet in de back-up (res/xml/backup_rules.xml).
         val downloads = Downloads(File(app.filesDir, "Podcasts"), File(app.cacheDir, "Transfers"))
         val covers = Covers(app.cacheDir, ::shrinkCover)
-        val playback = Playback(archive, player, PreferenceSettings(app), scope, trace = SystemTrace(), downloads = downloads)
+        // De lijsten van niet-gevolgde podcasts waaruit je speelt, als "show-queue-…" in de opslag van de app.
+        val playback = Playback(
+            archive, player, PreferenceSettings(app), scope, trace = SystemTrace(), downloads = downloads, queues = app.filesDir,
+        )
         player.playback = playback
-        Shared(Library(archive, scope, downloads, covers), playback, player).also { shared = it }
+        val library = Library(archive, scope, downloads, covers)
+        playback.attach(library)
+        Shared(library, playback, player).also { shared = it }
     }
 }
 
@@ -70,10 +75,13 @@ fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java
 private class SystemTrace : StartupTrace {
     private var cookie = 0
 
-    override fun begin() {
+    override fun begin(media: String) {
         if (Build.VERSION.SDK_INT < 29) return
         cookie += 1
         Trace.beginAsyncSection(NAME, cookie)
+        // Van het toestel of gestreamd, als kort merkteken bij het begin (Source op iOS).
+        Trace.beginSection("$NAME source: $media")
+        Trace.endSection()
     }
 
     override fun end(outcome: String) {
@@ -96,4 +104,8 @@ private class PreferenceSettings(context: Context) : PlaybackSettings {
     override var episode: String?
         get() = preferences.getString("episode", null)
         set(value) = preferences.edit().putString("episode", value).apply()
+
+    override var session: String?
+        get() = preferences.getString("playbackSession", null)
+        set(value) = preferences.edit().putString("playbackSession", value).apply()
 }

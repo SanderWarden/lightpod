@@ -206,8 +206,8 @@ class PlaylistTest {
         library.add(first, second, third)
         library.reorderPlaylist(listOf(first, third, second))
         library.awaitPlaylistOrder()
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         playback.finish()
@@ -219,8 +219,8 @@ class PlaylistTest {
 
     private val player = FakePlayer()
 
-    private fun CoroutineScope.playback(archive: EpisodeArchive) =
-        Playback(archive, player, MemorySettings(), this, startingDelayMs = 50)
+    private fun CoroutineScope.playback(library: Library) =
+        Playback(library.archive, player, MemorySettings(), this, startingDelayMs = 50).also { it.attach(library) }
 
     private suspend fun Playback.finish() {
         player.listener?.onEnded()
@@ -232,9 +232,9 @@ class PlaylistTest {
         val library = library()
         library.add(first, second, third)
         library.archive.savePosition(12.0, third.url)
-        val playback = playback(library.archive)
+        val playback = playback(library)
 
-        playback.playFromPlaylist(second, library)
+        playback.select(second, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         player.position = 1_800_000
@@ -251,8 +251,8 @@ class PlaylistTest {
     fun theWholePlaylistPlaysInOrderAndStopsAfterTheLast() = runBlocking {
         val library = library()
         library.add(first, second, third)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         playback.finish()
@@ -271,7 +271,7 @@ class PlaylistTest {
     fun choosingWithoutAListDoesNotContinue() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
+        val playback = playback(library)
         playback.select(first)
         playback.awaitHistory()
         player.sound()
@@ -285,8 +285,8 @@ class PlaylistTest {
     fun choosingSomethingElseLaterStopsTheAutomaticNext() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         playback.select(third)
@@ -301,8 +301,8 @@ class PlaylistTest {
     fun theOrderAtTheEndCounts() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         // Tijdens het luisteren: de tweede eruit, een vierde erbij.
@@ -318,8 +318,8 @@ class PlaylistTest {
     fun removingThePlayingEpisodeFromThePlaylistStopsAtTheEnd() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         library.togglePlaylist(first)
@@ -332,8 +332,8 @@ class PlaylistTest {
     fun theNotificationStaysDuringTheHandover() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         assertTrue("er komt nog een volgende", playback.continuesAfterEnd)
@@ -354,8 +354,8 @@ class PlaylistTest {
     fun pausingDuringTheHandoverLetsTheNotificationGo() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         playback.finish()
@@ -370,8 +370,8 @@ class PlaylistTest {
     fun aFailingNextEpisodeLetsTheNotificationGo() = runBlocking {
         val library = library()
         library.add(first, second)
-        val playback = playback(library.archive)
-        playback.playFromPlaylist(first, library)
+        val playback = playback(library)
+        playback.select(first, PlaybackSource.Playlist)
         playback.awaitHistory()
         player.sound()
         playback.finish()
