@@ -298,9 +298,18 @@ import os
         }
     }
 
+    private(set) var pendingDismissals: Set<URL> = []
+
     func removeFromRecent(_ episode: Episode) {
+        guard pendingDismissals.insert(episode.id).inserted else { return }
         enqueueHistory { [weak self] archive in
-            if try await archive.hideFromRecent(episode.id) { self?.historyVersion += 1 }
+            defer {
+                if let self {
+                    self.pendingDismissals.remove(episode.id)
+                    if self.pendingDismissals.isEmpty { self.historyVersion += 1 }
+                }
+            }
+            _ = try await archive.hideFromRecent(episode.id)
         }
     }
 

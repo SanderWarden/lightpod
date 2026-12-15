@@ -64,8 +64,7 @@ nonisolated enum Catalog {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue(validators.etag, forHTTPHeaderField: "If-None-Match")
         request.setValue(validators.modified, forHTTPHeaderField: "If-Modified-Since")
-        let (bytes, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        let (bytes, http) = try await BoundedTransfer.load(request, limit: 8 * 1024 * 1024, configuration: session.configuration, accepts: { $0 == 200 || $0 == 304 })
         if http.statusCode == 304, validators != FeedValidators() { return nil }
         guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
         let received = FeedValidators(etag: http.value(forHTTPHeaderField: "ETag"), modified: http.value(forHTTPHeaderField: "Last-Modified"))
@@ -92,7 +91,7 @@ nonisolated enum Catalog {
         let name = coverName(url)
         let file = URL.cachesDirectory.appending(path: name)
         if FileManager.default.fileExists(atPath: file.path) { return name }
-        guard !Task.isCancelled, let data = try? await CoverTransfer.load(url),
+        guard !Task.isCancelled, let (data, _) = try? await BoundedTransfer.load(URLRequest(url: url), limit: 2 * 1024 * 1024),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -185,19 +184,28 @@ private nonisolated final class FeedReader: NSObject, XMLParserDelegate {
 
 // URLSession serializes a session's delegate callbacks. Only those callbacks
 // mutate the buffer; task cancellation is safe from any thread.
-private nonisolated final class CoverTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    static let maximumBytes = 2 * 1024 * 1024
+private nonisolated final class BoundedTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    private let accepts: @Sendable (Int) -> Bool
+    private var response: HTTPURLResponse?
+    private var responseError: URLError?
+
+    private init(limit: Int, accepts: @escaping @Sendable (Int) -> Bool) {
+        self.limit = limit
+        self.accepts = accepts
+    }
     private let startLock = NSLock()
     private var cancelled = false
     private var started = false
     private var tooLarge = false
     private var bytes = Data()
-    private var continuation: CheckedContinuation<Data, Error>?
+    private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
 
-    static func load(_ url: URL, configuration: URLSessionConfiguration = .ephemeral) async throws -> Data {
-        let transfer = CoverTransfer()
+    static func load(_ request: URLRequest, limit: Int, configuration: URLSessionConfiguration = .ephemeral,
+                     accepts: @escaping @Sendable (Int) -> Bool = { (200..<300).contains($0) }) async throws -> (Data, HTTPURLResponse) {
+        let transfer = BoundedTransfer(limit: limit, accepts: accepts)
         let session = URLSession(configuration: configuration, delegate: transfer, delegateQueue: nil)
-        let task = session.dataTask(with: url)
+        let task = session.dataTask(with: request)
         defer { session.invalidateAndCancel() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -221,13 +229,19 @@ private nonisolated final class CoverTransfer: NSObject, URLSessionDataDelegate,
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
-        completionHandler(ok && response.expectedContentLength <= Self.maximumBytes ? .allow : .cancel)
+        guard let http = response as? HTTPURLResponse, accepts(http.statusCode) else {
+            responseError = URLError(.badServerResponse)
+            completionHandler(.cancel)
+            return
+        }
+        self.response = http
+        tooLarge = http.statusCode != 304 && response.expectedContentLength > Int64(limit)
+        completionHandler(tooLarge ? .cancel : .allow)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard !tooLarge else { return }
-        guard data.count <= Self.maximumBytes - bytes.count else {
+        guard data.count <= limit - bytes.count else {
             tooLarge = true
             dataTask.cancel()
             return
@@ -237,8 +251,9 @@ private nonisolated final class CoverTransfer: NSObject, URLSessionDataDelegate,
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if tooLarge { continuation?.resume(throwing: URLError(.dataLengthExceedsMaximum)) }
-        else if let error { continuation?.resume(throwing: error) }
-        else { continuation?.resume(returning: bytes) }
+        else if let error = responseError as Error? ?? error { continuation?.resume(throwing: error) }
+        else if let response { continuation?.resume(returning: (bytes, response)) }
+        else { continuation?.resume(throwing: URLError(.badServerResponse)) }
         continuation = nil
     }
 }

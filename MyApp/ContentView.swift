@@ -124,18 +124,22 @@ struct ContentView: View {
     }
 
     private var playlist: some View {
-        List {
+        let displayed = library.playlist
+        return List {
             if library.playlist.isEmpty {
                 Text("Swipe left on an episode to add it to your playlist.")
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             }
-            ForEach(library.playlist) { episode in
+            ForEach(displayed) { episode in
                 EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
                     playback.select(selected, from: .playlist)
                 }
             }
             .onMove { offsets, destination in
+                guard !offsets.isEmpty, offsets.allSatisfy(displayed.indices.contains),
+                      (0...displayed.count).contains(destination),
+                      displayed.elementsEqual(library.playlist, by: { $0.id == $1.id }) else { return }
                 var ordered = library.playlist
                 ordered.move(fromOffsets: offsets, toOffset: destination)
                 library.reorderPlaylist(ordered)
@@ -193,7 +197,7 @@ private struct EpisodesList<Invitation: View>: View {
     @ViewBuilder let invitation: () -> Invitation
     @State private var rows: [Episode] = []
     @State private var more = false
-    @State private var pages = 1
+    @State private var loadingNext = false
 
     private struct Query: Equatable {
         let version: Int
@@ -202,8 +206,12 @@ private struct EpisodesList<Invitation: View>: View {
         let hasFollows: Bool
     }
 
+    private var currentQuery: Query {
+        Query(version: library.archiveVersion, date: date, history: playback.historyVersion, hasFollows: library.isLoaded && !library.follows.isEmpty)
+    }
+
     var body: some View {
-        let query = Query(version: library.archiveVersion, date: date, history: playback.historyVersion, hasFollows: library.isLoaded && !library.follows.isEmpty)
+        let query = currentQuery
         List {
             if library.isLoaded && library.follows.isEmpty {
                 if !library.saved.isEmpty { invitation() }
@@ -211,15 +219,27 @@ private struct EpisodesList<Invitation: View>: View {
                 if library.refreshing { ProgressView("Checking for new episodes…").listRowSeparator(.hidden) }
                 if library.isLoaded {
                     ForEach(rows) { episode in
-                        EpisodeRow(removeRecent: { playback.removeFromRecent(episode) }, playback: playback, episode: episode, library: library) { selected in
+                        EpisodeRow(removeRecent: {
+                            guard let index = rows.firstIndex(where: { $0.id == episode.id }) else { return }
+                            rows.remove(at: index)
+                            playback.removeFromRecent(episode)
+                        }, playback: playback, episode: episode, library: library) { selected in
                             playback.select(selected, from: .recent)
                         }
                     }
                     if more {
-                        Button("Show More Episodes") { pages += 1 }
+                        Button("Show More Episodes") {
+                            guard !loadingNext else { return }
+                            loadingNext = true
+                            let cursor = rows.last
+                            Task {
+                                defer { loadingNext = false }
+                                await load(query, after: cursor)
+                            }
+                        }
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(Color.lightpodAccent)
-                            .disabled(pages > (rows.count + 49) / 50)
+                            .disabled(loadingNext)
                             .listRowSeparator(.hidden)
                     } else if rows.isEmpty {
                         Text("Episodes from podcasts you follow appear here.").foregroundStyle(.secondary)
@@ -240,8 +260,8 @@ private struct EpisodesList<Invitation: View>: View {
                 }
                 .padding(.top, 14)
                 .listRowSeparator(.hidden)
-                ForEach(downloads) { episode in
-                    EpisodeRow(playback: playback, episode: episode, library: library) { selected in
+                ForEach(downloads, id: \.downloadRowID) { episode in
+                    EpisodeRow(downloadList: true, playback: playback, episode: episode, library: library) { selected in
                         playback.select(selected, from: .downloads)
                     }
                 }
@@ -259,22 +279,23 @@ private struct EpisodesList<Invitation: View>: View {
         .frame(maxWidth: .infinity)
         .refreshable { await library.pullToRefresh() }
         .task(id: query) {
-            pages = 1
             guard query.hasFollows else { rows = []; more = false; return }
-            await load(query, page: 1)
-        }
-        .task(id: pages) {
-            if pages > 1 { await load(query, page: pages) }
+            await load(query, after: nil)
         }
     }
 
-    private func load(_ query: Query, page: Int) async {
-        let offset = (page - 1) * 50
+    private func load(_ query: Query, after cursor: Episode?) async {
         do {
-            let result = try await library.archive.recent(now: query.date, limit: 51, after: page == 1 ? nil : rows.last)
+            let result = try await library.archive.recent(now: query.date, limit: 51, after: cursor)
             try Task.checkCancellation()
-            if page == 1 { rows = Array(result.prefix(50)) }
-            else if rows.count == offset { rows.append(contentsOf: result.prefix(50)) }
+            guard currentQuery == query, playback.pendingDismissals.isEmpty else { return }
+            let visible = Array(result.prefix(50))
+            if let cursor {
+                guard rows.last?.id == cursor.id else { return }
+                rows.append(contentsOf: visible)
+            } else {
+                rows = visible
+            }
             more = result.count > 50
         } catch { if !Task.isCancelled { library.message = error.localizedDescription } }
     }
@@ -300,7 +321,16 @@ private struct ListenButton: ButtonStyle {
 // the title with the show and date below (or the remaining time of what's playing), and small marks for
 // "downloaded" and "in playlist". Tapping plays, or pauses what's playing. Swiping left shows Playlist and
 // Download (or Remove for a download); in Recent Episodes also Dismiss, which takes it out of that list.
+private struct DownloadRowID: Hashable {
+    let audio: URL
+}
+
+private extension Episode {
+    var downloadRowID: DownloadRowID { DownloadRowID(audio: id) }
+}
+
 private struct EpisodeRow: View {
+    var downloadList = false
     var inPlaylist = false
     var podcastDetail = false
     var removeRecent: (() -> Void)?
@@ -362,7 +392,7 @@ private struct EpisodeRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
-        .swipeActions(edge: .trailing, allowsFullSwipe: inPlaylist) {
+        .swipeActions(edge: .trailing, allowsFullSwipe: removeRecent != nil || inPlaylist || (downloadList && saved)) {
             if inPlaylist {
                 Button(role: .destructive) { Task { await library.removeFromPlaylist(episode) } } label: {
                     Label("Remove from playlist", systemImage: "text.badge.minus")
@@ -606,7 +636,7 @@ private struct CatalogView: View {
                             let filtered = downloadsOnly && !downloads.isEmpty
                             let displayed = filtered ? downloads : episodes
                             ForEach(displayed) { episode in
-                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
+                                EpisodeRow(downloadList: filtered, podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
                                     if filtered {
                                         playback.select(selected, from: .downloadedShow(feedURL, showName))
                                     } else if let feedURL, library.follows.contains(where: { $0.url == feedURL }) {
