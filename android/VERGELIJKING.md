@@ -15,13 +15,16 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
 | Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
 | Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
+| Lukt het openen van de bibliotheek niet: de fout met Try again (sinds `f81db92`). Recent Episodes en Shows wachten niet op het nakijken van de downloads. | Hetzelfde. | = | |
+| Downloaden en verwijderen kan pas als de bibliotheek geladen is (sinds `f81db92`). | Hetzelfde; de knoppen zijn tot dan grijs. | = | |
 
 ## Podcasts
 
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | Zoekveld voor naam of RSS-link; zoeken via Apple, land NL, hooguit 25. | Hetzelfde. | = | |
-| Lijst Following, met uitleg als die leeg is. | Hetzelfde. | = | |
+| Lijst met gevolgde podcasts, zonder kop "Following" (sinds `6c698b5`), met uitleg als die leeg is. | Hetzelfde. | = | |
+| Zoeken en een podcast openen geven het na 20 seconden op: "The server took too long to respond. Try again." (sinds `f81db92`). | Hetzelfde. | = | |
 | Podcastpagina: terug, titel, Follow/Unfollow. | Hetzelfde. Daarnaast werkt de terugknop van Android. | ≈ | |
 | "All Episodes / Downloaded (n)" alleen als er downloads zijn. | Hetzelfde; de schakelaar is zelf getekend en lijkt op die van iOS. | ≈ | |
 | Afleveringen met datum, 50 per keer voor gevolgde podcasts. | Hetzelfde. | = | |
@@ -68,6 +71,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Schuifbalk en resttijd lopen alleen mee als de app in beeld is. | Hetzelfde (`Playback.setVisible`). | = | |
 | Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |
 | "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
+| Geen geluid binnen 15 seconden na het starten: Retry (sinds `f81db92`). | Hetzelfde. | = | |
+| Het laden begint al terwijl de bewaarde plek gelezen wordt; vooruit of terug tijdens het starten gaat niet verloren (sinds `f81db92`). | Hetzelfde. | = | |
 | Hapert een stream 8 seconden: Retry (sinds `50d7d2f`). | Hetzelfde; telt ook wachten na schuiven tijdens het spelen. | ≈ | |
 | Na kiezen blijf je op het tabblad. | Hetzelfde. | = | |
 | Kiezen start meteen; de keuze en de lijst worden daarna bewaard, in volgorde (sinds `babe014`). | Hetzelfde. | = | |
@@ -80,6 +85,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | RSS: hooguit 150, dubbele audiolinks weg, herkenning op link of guid, hoesje uit `itunes:image` of `image/url`. | Hetzelfde. | = | |
+| Een guid die in de feed of in het archief dubbel voorkomt, telt niet als herkenning. Verhuist een aflevering naar een nieuwe link, dan gaan plek, beluisterd en weggeveegd mee (sinds `f81db92`). | Hetzelfde. | = | |
+| Een kapotte regel in het archief wordt overgeslagen; een pagina blijft vol (sinds `f81db92`). | Hetzelfde. | = | |
 | Een feed is hooguit 8 MB (sinds `a2cdfa2`). | Hetzelfde, maar Android stopt na 150 afleveringen met lezen; een grotere feed zonder opgegeven lengte kan daardoor op Android wel lukken (IOS-SYNC.md). | ≈ | |
 | Verversen: 3 tegelijk, 1 per server, 304, groepjes van 5. | Hetzelfde. | = | |
 | Tijdens verversen of openen worden geen hoesjes opgehaald. | Hetzelfde. | = | |

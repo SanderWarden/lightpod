@@ -152,6 +152,72 @@ class EpisodeArchiveTest {
         assertEquals(firstSeen, stored.firstSeen)
     }
 
+    // Sinds iOS f81db92: een verhuisde aflevering neemt zijn luisterstand mee, en een dubbele GUID zegt niets.
+
+    @Test
+    fun aMovedEpisodeKeepsWhereYouWereHeardAndHidden() {
+        val original = episode(1, now - DAY)
+        follow(episodes = listOf(original, episode(2, now - 2 * DAY)))
+        archive.savePosition(30.0, original.url)
+        archive.markHeard(original.url)
+        archive.hideFromRecent(original.url)
+        val moved = episode(1, now - DAY, audio = "https://cdn.example.com/moved/1.mp3")
+        archive.apply(listOf(FEED to FeedContent(listOf(moved, episode(2, now - 2 * DAY)), null, FeedValidators())))
+        assertEquals(30.0, archive.position(moved.url), 0.0)
+        assertFalse("al gehoord", archive.markHeard(moved.url))
+        assertEquals("nog steeds weg uit Recent", listOf("Episode 2"), archive.recent(now, 51).map { it.title })
+        // Downloads en de playlist kunnen nog naar de oude link wijzen: die houdt zijn stand.
+        assertEquals(30.0, archive.position(original.url), 0.0)
+    }
+
+    @Test
+    fun movingKeepsHeardOnTheNewLinkAndItsOwnPosition() {
+        val original = episode(1, now - DAY)
+        follow(episodes = listOf(original))
+        archive.markHeard(original.url)
+        val moved = episode(1, now - DAY, audio = "https://cdn.example.com/moved/1.mp3")
+        archive.savePosition(12.0, moved.url)
+        archive.apply(listOf(FEED to FeedContent(listOf(moved), null, FeedValidators())))
+        assertFalse("gehoord telt ook op de nieuwe link", archive.markHeard(moved.url))
+        assertEquals(12.0, archive.position(moved.url), 0.0)
+    }
+
+    @Test
+    fun aGuidUsedTwiceInTheFeedIsNotAMatch() {
+        val stored = episode(1, now - DAY).copy(guid = "same")
+        follow(episodes = listOf(stored))
+        archive.savePosition(30.0, stored.url)
+        val update = listOf(
+            episode(2, now).copy(guid = "same"),
+            episode(3, now - 2 * DAY).copy(guid = "same"),
+        )
+        assertEquals(2, archive.apply(listOf(FEED to FeedContent(update, null, FeedValidators()))))
+        assertEquals(listOf("Episode 2", "Episode 1", "Episode 3"), archive.episodes(FEED).map { it.title })
+        assertEquals(0.0, archive.position(update[0].url), 0.0)
+    }
+
+    @Test
+    fun aGuidOfTwoStoredEpisodesIsNotAMatch() {
+        follow(episodes = listOf(episode(1, now - DAY).copy(guid = "same"), episode(2, now - 2 * DAY).copy(guid = "same")))
+        val newer = episode(3, now).copy(guid = "same")
+        assertEquals(1, archive.apply(listOf(FEED to FeedContent(listOf(newer), null, FeedValidators()))))
+        assertEquals(listOf("Episode 3", "Episode 1", "Episode 2"), archive.episodes(FEED).map { it.title })
+    }
+
+    @Test
+    fun aBrokenEpisodeIsSkippedAndTheListStaysFull() {
+        follow(episodes = (1..5).map { episode(it, now - it * DAY) })
+        sql.execute("UPDATE episodes SET payload='{' WHERE audio=?", listOf(episode(2, null).url))
+        assertEquals(listOf("Episode 1", "Episode 3", "Episode 4"), archive.episodes(FEED, limit = 3).map { it.title })
+        assertEquals(listOf("Episode 1", "Episode 3"), archive.recent(now, 2).map { it.title })
+        assertEquals(4, archive.episodes(FEED).size)
+        // Is de nieuwste kapot, dan blijft de podcast gewoon in de lijst, zonder hoesje.
+        sql.execute("UPDATE episodes SET payload='{' WHERE audio=?", listOf(episode(1, null).url))
+        val podcast = archive.start().single()
+        assertEquals("Test Cast", podcast.title)
+        assertTrue(podcast.episodes.isEmpty())
+    }
+
     @Test
     fun unchangedEpisodesAreNotRewritten() {
         val items = listOf(episode(1, now - DAY), episode(2, now - 2 * DAY))

@@ -16,6 +16,16 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 
+/** Een database waarvan de lijst podcasts niet te lezen is zolang [failing] aan staat. */
+private class UnreadableLibrary(private val base: JdbcSql) : Sql by base {
+    var failing = true
+
+    override fun <T> query(sql: String, args: List<String>, read: (SqlRow) -> T): List<T> {
+        if (failing && sql.contains("FROM podcasts")) throw IllegalStateException("database is locked")
+        return base.query(sql, args, read)
+    }
+}
+
 /** Een database die de lijst downloads niet kan bijwerken zodra [failing] aan staat. */
 private class BrokenDownloads(private val base: JdbcSql) : Sql by base {
     var failing = false
@@ -71,6 +81,12 @@ class DownloadsTest {
                 path.startsWith("/partial/") -> {
                     exchange.sendResponseHeaders(206, audio.size.toLong())
                     exchange.responseBody.use { it.write(audio) }
+                }
+                path == "/slow-feed" -> {
+                    // Antwoordt pas na een seconde.
+                    Thread.sleep(1_000)
+                    exchange.sendResponseHeaders(503, -1)
+                    exchange.close()
                 }
                 path == "/cover.png" -> {
                     val image = ByteArray(1000) { 7 }
@@ -221,6 +237,96 @@ class DownloadsTest {
         assertFalse(downloads.location(item.url).exists())
         assertTrue(library.saved.isEmpty())
         assertEquals(Message.DownloadFailed(item.title), library.message)
+    }
+
+    @Test
+    fun aDownloadThatCannotBeStoredLeavesNothingBehind() = runBlocking {
+        // Sinds iOS f81db92 staat de download eerst in de lijst en dan pas het bestand op zijn plek. Lukt dat
+        // laatste niet (hier is de map een bestand), dan gaat hij ook weer uit de lijst.
+        val root = java.nio.file.Files.createTempDirectory("lightpod").toFile().apply { deleteOnExit() }
+        val blocked = Downloads(File(root, "Podcasts").apply { writeText("geen map") }, File(root, "Transfers"))
+        val archive = EpisodeArchive(JdbcSql())
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), blocked, io = Dispatchers.Default)
+        library.loadIfNeeded()
+        val item = episode(1)
+        library.download(item)
+        assertEquals(Message.DownloadFailed(item.title), library.message)
+        assertTrue(library.saved.isEmpty())
+        assertTrue(archive.downloadList().isEmpty())
+        assertTrue(library.busy.isEmpty())
+        assertEquals("geen half bestand", emptyList<String>(), File(root, "Transfers").list()?.toList().orEmpty())
+    }
+
+    @Test
+    fun aDownloadThatIsThereAlreadyIsReplaced() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val library = library(archive)
+        val item = episode(1)
+        downloads.directory.mkdirs()
+        downloads.location(item.url).writeText("oud")
+        library.download(item)
+        assertArrayEquals(audio, downloads.location(item.url).readBytes())
+        assertEquals(listOf(item.id), library.saved.map { it.id })
+    }
+
+    @Test
+    fun downloadingAndRemovingWaitForTheLibrary() = runBlocking {
+        // Sinds iOS f81db92: pas als de bibliotheek geladen is.
+        val archive = EpisodeArchive(JdbcSql())
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), downloads, io = Dispatchers.Default)
+        val item = episode(1)
+        library.download(item)
+        assertFalse(downloads.location(item.url).exists())
+        assertTrue(archive.downloadList().isEmpty())
+        assertEquals(0, requests.get())
+        library.loadIfNeeded()
+        library.download(item)
+        library.remove(item)
+        assertTrue(downloads.location(item.url).exists().not())
+    }
+
+    // Laden van de bibliotheek (sinds iOS f81db92)
+
+    @Test
+    fun anUnreadableLibraryShowsTryAgain() = runBlocking {
+        val sql = UnreadableLibrary(JdbcSql())
+        val library = Library(EpisodeArchive(sql), CoroutineScope(Dispatchers.Unconfined), downloads, io = Dispatchers.Default)
+        library.loadIfNeeded()
+        assertTrue(library.loadError is Message.LibraryUnavailable)
+        assertFalse(library.isLoaded)
+        assertFalse(library.collectionsReady)
+
+        // Try again
+        sql.failing = false
+        library.loadIfNeeded()
+        assertNull(library.loadError)
+        assertTrue(library.collectionsReady)
+        assertTrue(library.isLoaded)
+    }
+
+    @Test
+    fun aMissingDownloadThatCannotBeClearedStillOpensTheLibrary() = runBlocking {
+        val sql = BrokenDownloads(JdbcSql())
+        val archive = EpisodeArchive(sql)
+        archive.insertItem(episode(1), EpisodeArchive.Collection.Downloads)
+        archive.insertItem(episode(2), EpisodeArchive.Collection.Playlist)
+        sql.failing = true
+        val library = Library(archive, CoroutineScope(Dispatchers.Unconfined), downloads, io = Dispatchers.Default)
+        library.loadIfNeeded()
+        assertTrue(library.isLoaded)
+        assertNull(library.loadError)
+        assertEquals(Message.DownloadCleanupFailed, library.message)
+        assertTrue(library.saved.isEmpty())
+        assertEquals(listOf(episode(2).id), library.playlist.map { it.id })
+    }
+
+    @Test
+    fun aSlowFeedGivesUpWithItsOwnMessage() = runBlocking {
+        // Zoals de 20 seconden bij openen en zoeken op iOS, hier 0,3.
+        val started = System.nanoTime()
+        val error = runCatching { Catalog.episodes("$base/slow-feed", timeoutMs = 300) }.exceptionOrNull()
+        assertTrue("$error", error is Catalog.TooSlow)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 900)
     }
 
     // Verwijderen
@@ -389,7 +495,8 @@ class DownloadsTest {
         after.play()
         after.awaitHistory()
         assertEquals(downloads.location(newer.url).toURI().toString(), player.uris.last())
-        assertEquals(newer.url to 600_000L, player.loads.last())
+        assertEquals(newer.url, player.loads.last().first)
+        assertEquals(600_000L, player.position)
         player.sound()
         player.listener?.onEnded()
         after.awaitAdvance()

@@ -48,10 +48,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import nl.sandergrootendorst.lightpod.Library
+import nl.sandergrootendorst.lightpod.Message
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
@@ -160,10 +163,14 @@ fun LightpodApp(library: Library, playback: Playback) {
                             .fillMaxWidth()
                             .graphicsLayer { translationX = backProgress * 36.dp.toPx() },
                     ) {
+                        val loadError = library.loadError
                         when {
+                            // Kon de bibliotheek niet open, dan de melding met "Try again", op elk tabblad (sinds iOS f81db92).
+                            loadError != null -> LibraryUnavailable(loadError) { scope.launch { library.loadIfNeeded() } }
                             destination == Destination.Episodes ->
                                 EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
-                            !library.isLoaded -> Box(Modifier.padding(top = 24.dp)) {
+                            // Shows en Playlists wachten niet tot de downloads op het toestel nagekeken zijn (sinds iOS f81db92).
+                            !library.collectionsReady -> Box(Modifier.padding(top = 24.dp)) {
                                 Progress(stringResource(R.string.loading_library))
                             }
                             // Na kiezen blijf je op dit tabblad; de spelerbalk onderaan laat zien wat speelt (iOS a1a3bff).
@@ -287,5 +294,20 @@ private fun RowScope.TabButton(destination: Destination, selected: Boolean, onCl
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = color,
         )
+    }
+}
+
+/** De bibliotheek kon niet geopend worden (loadError op iOS, sinds f81db92): de melding en "Try again". */
+@Composable
+private fun LibraryUnavailable(error: Message, onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(error.text(), textAlign = TextAlign.Center)
+        TextButton(onClick = onRetry, colors = ButtonDefaults.textButtonColors(contentColor = Mint)) {
+            Text(stringResource(R.string.try_again))
+        }
     }
 }

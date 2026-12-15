@@ -242,7 +242,8 @@ class PlaylistTest {
 
         assertEquals(third, playback.episode)
         assertTrue(playback.active)
-        assertEquals("verder op de opgeslagen plek", listOf(second.url to 0L, third.url to 12_000L), player.loads)
+        assertEquals(listOf(second.url to 0L, third.url to 0L), player.loads)
+        assertEquals("verder op de opgeslagen plek", 12_000L, player.position)
         assertEquals("de afgelopen aflevering begint de volgende keer vooraan", 0.0, library.archive.position(second.url), 0.0)
         player.sound()
     }

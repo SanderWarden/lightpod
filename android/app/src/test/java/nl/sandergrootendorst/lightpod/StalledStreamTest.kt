@@ -113,6 +113,8 @@ class StalledStreamTest {
         assertEquals(episode.url, after.episode?.url)
         after.play()
         after.awaitHistory()
-        assertEquals(episode.url to 754_000L, player.loads.last())
+        assertEquals(episode.url, player.loads.last().first)
+        assertEquals(754_000L, player.position)
+        assertTrue(player.playWhenReady)
     }
 }

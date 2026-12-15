@@ -47,8 +47,8 @@ Upload het AAB-bestand zelf in de Play Console (eerst naar **Testen → Gesloten
 ## 4. Winkeltekst (Engels)
 
 - **App-naam** (hooguit 30 tekens): `Lightpod`
-- **Korte beschrijving** (hooguit 80 tekens), voorstel: `A lightweight podcast player built to use as little battery as possible.` (72 tekens)
-- **Volledige beschrijving** (hooguit 4000 tekens): letterlijk de tekst uit `AppStore/en-US/description.txt`. Die klopt ook voor Android: je kiest zelf wanneer je ververst en wat je downloadt, en Lightpod onthoudt waar je was.
+- **Korte beschrijving** (hooguit 80 tekens), voorstel: `A lightweight podcast player built to use as little battery as possible.` (72 tekens). Sinds iOS `f81db92` heeft de App Store de ondertitel `Podcasts without the fluff` (26 tekens); of die ook hier komt, beslist Sander (IOS-SYNC.md).
+- **Volledige beschrijving** (hooguit 4000 tekens): de tekst uit `AppStore/en-US/description.txt`. Sinds iOS `f81db92` staat daarin "Still using an older iPhone?"; die zin kan niet letterlijk naar Google Play. Voorstel: "older phone". Wacht op Sander (IOS-SYNC.md). De rest klopt ook voor Android: je kiest zelf wanneer je ververst en wat je downloadt, Lightpod speelt door met het scherm op slot en onthoudt waar je was.
 - **Categorie**: Music & Audio (of: Muziek en audio).
 - **Contact**: `hello@lightpod.nl` (staat ook in het privacybeleid).
 - **Privacybeleid**: https://github.com/SanderWarden/lightpod/blob/main/PRIVACY.md

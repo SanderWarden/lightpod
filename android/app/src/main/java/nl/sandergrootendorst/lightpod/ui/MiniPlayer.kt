@@ -389,7 +389,8 @@ fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) 
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.download_episode)) },
                 trailingIcon = { Icon(LightpodIcons.DownloadLine, contentDescription = null) },
-                enabled = !saved && !busy,
+                // Pas als de bibliotheek geladen is (sinds iOS f81db92).
+                enabled = library.isLoaded && !saved && !busy,
                 onClick = {
                     open = false
                     library.startDownload(episode)
@@ -398,7 +399,7 @@ fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) 
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.remove_download)) },
                 trailingIcon = { Icon(LightpodIcons.Trash, contentDescription = null) },
-                enabled = saved && !busy,
+                enabled = library.isLoaded && saved && !busy,
                 onClick = {
                     open = false
                     library.startRemove(episode)

@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -193,7 +194,15 @@ fun EpisodeRow(
                     close()
                 }
             } else {
-                SwipeAction(stringResource(R.string.download), LightpodIcons.DownloadLine, Mint, Color.Black, busy = busy) {
+                // Pas als de bibliotheek geladen is (sinds iOS f81db92).
+                SwipeAction(
+                    stringResource(R.string.download),
+                    LightpodIcons.DownloadLine,
+                    Mint,
+                    Color.Black,
+                    busy = busy,
+                    enabled = library.isLoaded,
+                ) {
                     if (!busy) toggleDownload()
                     close()
                 }
@@ -258,7 +267,8 @@ fun EpisodeRow(
                                 } else {
                                     CustomAccessibilityAction(playlistLabel) { togglePlaylist(); true }
                                 },
-                                CustomAccessibilityAction(downloadLabel) { if (!busy) toggleDownload(); true },
+                                CustomAccessibilityAction(downloadLabel) { if (!busy) toggleDownload(); true }
+                                    .takeIf { library.isLoaded },
                                 removeRecent?.takeIf { !inPlaylist }?.let { remove -> CustomAccessibilityAction(recentLabel) { remove(); true } },
                             )
                         }
@@ -353,6 +363,7 @@ private fun SwipeAction(
     background: Color,
     content: Color,
     busy: Boolean = false,
+    enabled: Boolean = true,
     width: Dp = ActionWidth,
     onClick: () -> Unit,
 ) {
@@ -361,7 +372,8 @@ private fun SwipeAction(
             .width(width)
             .fillMaxHeight()
             .background(background)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f)
             // TalkBack gebruikt de acties op de regel zelf; deze knoppen zijn alleen voor vegen.
             .clearAndSetSemantics {},
         horizontalAlignment = Alignment.CenterHorizontally,

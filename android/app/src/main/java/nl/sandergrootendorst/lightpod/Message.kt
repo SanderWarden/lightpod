@@ -20,6 +20,9 @@ sealed interface Message {
     /** "Couldn’t remove the download." */
     data object DownloadNotRemoved : Message
 
+    /** "Couldn’t clean up a missing download." (sinds iOS f81db92): een download zonder bestand bleef in de lijst. */
+    data object DownloadCleanupFailed : Message
+
     /** "Couldn’t save your playlist." */
     data object PlaylistNotSaved : Message
 

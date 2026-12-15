@@ -8,6 +8,7 @@ import nl.sandergrootendorst.lightpod.Fixtures.FEED
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -231,7 +232,8 @@ class ContinuePlaybackTest {
 
         after.play()
         after.awaitHistory()
-        assertEquals("verder op de plek van de pauze", middle.url to 30_000L, player.loads.last())
+        assertEquals(middle.url, player.loads.last().first)
+        assertEquals("verder op de plek van de pauze", 30_000L, player.position)
         player.sound()
         after.finish()
         assertEquals("de volgende in de huidige volgorde", newest.url, after.episode?.url)
@@ -285,6 +287,29 @@ class ContinuePlaybackTest {
         player.sound()
         after.finish()
         assertEquals(middle, after.episode)
+    }
+
+    @Test
+    fun theSameUnfollowedListKeepsItsFile() = runBlocking {
+        // Sinds iOS f81db92: dezelfde lijst houdt zijn bestand, zonder het opnieuw te schrijven.
+        val queues = folder.newFolder()
+        val playback = playback(library(), queues)
+        playback.selectPreview(newest, listOf(newest, middle))
+        playback.awaitQueue()
+        val file = queues.listFiles()!!.single()
+        assertTrue(file.setLastModified(1_000))
+        playback.selectPreview(middle, listOf(newest, middle))
+        playback.awaitQueue()
+        assertEquals(listOf(file), queues.listFiles()?.toList())
+        assertEquals("niet opnieuw geschreven", 1_000L, file.lastModified())
+        assertEquals(middle, playback.episode)
+
+        // Een andere lijst krijgt een nieuw bestand, en het oude gaat weg.
+        playback.selectPreview(newest, listOf(newest))
+        playback.awaitQueue()
+        assertNotEquals(file.name, queues.listFiles()!!.single().name)
+        playback.awaitHistory()
+        playback.pause()
     }
 
     @Test
