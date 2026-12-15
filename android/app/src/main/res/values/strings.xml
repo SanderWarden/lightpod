@@ -25,6 +25,7 @@
     <string name="playback_position">Playback position</string>
     <string name="couldnt_play_episode">Couldn’t play episode</string>
     <string name="retry">Retry</string>
+    <string name="try_again">Try again</string>
     <string name="open_player">Open player</string>
     <string name="close_player">Close player</string>
     <string name="show_notes">Show notes</string>
@@ -73,6 +74,7 @@
     <string name="refresh_failed">Couldn’t refresh episodes for %1$s.</string>
     <string name="download_failed">Couldn’t download “%1$s”. Try again.</string>
     <string name="download_not_removed">Couldn’t remove the download.</string>
+    <string name="download_cleanup_failed">Couldn’t clean up a missing download.</string>
     <string name="playlist_not_saved">Couldn’t save your playlist.</string>
     <string name="playlist_order_not_saved">Couldn’t save your playlist order.</string>
     <string name="history_not_saved">Couldn’t save your listening history.</string>
@@ -93,10 +95,10 @@
     <string name="unfollow">Unfollow</string>
     <string name="loading">Loading…</string>
     <string name="episodes_header">Episodes</string>
-    <string name="following">Following</string>
     <string name="no_podcasts_followed">No podcasts followed yet</string>
     <string name="no_podcasts_followed_hint">Search for a podcast and choose Follow to see its latest episodes.</string>
     <string name="no_podcasts_found">No podcasts found.</string>
     <string name="feed_has_no_audio">This feed has no audio episodes.</string>
     <string name="load_failed">Couldn’t load the feed or search results. Check your connection or the RSS link and try again.</string>
+    <string name="server_too_slow">The server took too long to respond. Try again.</string>
 </resources>

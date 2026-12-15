@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `a2cdfa2`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `6c698b5`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -425,6 +425,19 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de regels in Downloads hebben al een eigen sleutel per lijst ("download:"), zoals iOS nu ook heeft;
   - nieuwe tests uit het iOS-meetprotocol ("Playback recovery" in `PLAYBACK-MEASUREMENTS.md`): de middelste aflevering van de playlist na een herstart, met een nieuwe volgorde; Recent Episodes en een gevolgde podcast na een herstart; Retry na een afgebroken stream op dezelfde plek, ook na een herstart; een download zonder netwerk na een herstart, met nul verzoeken; een download van een onbereikbare bron. Die tests vervangen de telefooncheck niet;
   - het iOS-bouwnummer (20) geldt niet voor Android.
+- `f81db92` (Sander, iOS build 21): sneller starten en steviger openen van de bibliotheek:
+  - het laden van een aflevering begint al terwijl de bewaarde plek gelezen wordt. Daarna gaat hij naar die plek, bewaart hem en speelt pas dan (`Playback.moveToStart`). Vooruit, terug of schuiven tijdens het starten wordt onthouden en daar begint hij (`requestedPosition`). Zolang hij niet op zijn plek staat, telt de positie van de speler niet bij bewaren. Tijdens het voorbereiden laadt Media3 alleen het begin van het bestand (`PausedLoadControl` laadt pas bij met afspelen aan);
+  - komt er 15 seconden na het starten nog geen geluid, dan verschijnt Retry ("Couldn’t play episode");
+  - aan het einde wordt de plek 0 bewaard zonder eerst nog terug te springen;
+  - dezelfde lijst van een niet-gevolgde podcast nog eens kiezen houdt zijn bestand, en dat wordt niet opnieuw geschreven;
+  - lukt het openen van de bibliotheek niet, dan staat er de fout met Try again (`Library.loadError`). Recent Episodes en Shows tonen de lijst zodra de playlist er is (`collectionsReady`), ook als de downloads nog nagekeken worden. Lukt het opruimen van een ontbrekende download niet, dan volgt "Couldn’t clean up a missing download." en opent de bibliotheek gewoon. Een download valt alleen af als zeker is dat het bestand weg is;
+  - downloaden en verwijderen kan pas als de bibliotheek geladen is; tot dan zijn de knoppen grijs. Een download komt eerst in de lijst en daarna op zijn plek; een oud bestand op die plek wordt vervangen. Lukt dat laatste niet, dan gaat hij weer uit de lijst;
+  - zoeken en een podcast openen in Shows geven het na 20 seconden op met "The server took too long to respond. Try again." (`Catalog.TooSlow`). Verversen houdt zijn eigen tijden;
+  - het archief: een guid die in de feed dubbel staat of bij twee opgeslagen afleveringen hoort, telt niet als herkenning. Verhuist een aflevering naar een nieuwe audiolink, dan gaan de plek, beluisterd en weggeveegd mee (`copyListeningState`; de oude link houdt zijn stand voor downloads en de playlist). Een kapotte regel wordt overgeslagen, en een pagina telt alleen goede regels;
+  - niet nagebouwd: het overnemen van oude gegevens uit `UserDefaults` (`legacy_recovery`), want de Android-app heeft die nooit gehad; het afbreken van het laden bij het verlaten van een podcastpagina, want op Android blijft die toestand bewaard bij het wisselen van tabblad; een mislukte sprong vóór het starten, want Media3 meldt dat als afspeelfout en dan volgt al Retry;
+  - de winkelteksten in `AppStore/` zijn veranderd. De beschrijving noemt nu een "older iPhone"; voor Google Play staat dat als vraag in IOS-SYNC.md en PUBLICEREN.md;
+  - het iOS-bouwnummer (21) geldt niet voor Android.
+- `6c698b5` (Sander, iOS build 22): de kop "Following" boven de gevolgde podcasts op Shows is weg. Het iOS-bouwnummer (22) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

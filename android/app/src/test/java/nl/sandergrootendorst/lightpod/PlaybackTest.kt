@@ -113,7 +113,9 @@ class PlaybackTest {
         archive.savePosition(42.5, first.url)
         val playback = playback()
         playback.choose(first)
-        assertEquals(listOf(first.url to 42_500L), player.loads)
+        // Sinds iOS f81db92 begint het laden al terwijl de plek nog gelezen wordt, en gaat hij daarna naar die plek.
+        assertEquals(listOf(first.url to 0L), player.loads)
+        assertEquals(42_500L, player.position)
         assertTrue(playback.active)
         assertTrue(player.playWhenReady)
         playback.pause()
@@ -239,8 +241,64 @@ class PlaybackTest {
         assertFalse(after.active)
         after.play()
         after.awaitHistory()
-        assertEquals(listOf(first.url to 75_000L), restartedPlayer.loads)
+        assertEquals(listOf(first.url to 0L), restartedPlayer.loads)
+        assertEquals(75_000L, restartedPlayer.position)
+        assertTrue(restartedPlayer.playWhenReady)
         restartedPlayer.sound()
+    }
+
+    // Sinds iOS f81db92: eerst laden, dan naar de plek, en pas daarna spelen.
+
+    @Test
+    fun aSkipBeforePlayingIsWhereItStarts() = runBlocking {
+        archive.savePosition(75.0, first.url)
+        settings.episode = first.toJson()
+        val playback = playback()
+        playback.awaitHistory()
+        // Vanaf het vergrendelscherm vooruit, terwijl er nog niets geladen is: nog niets bewaren.
+        playback.forward()
+        assertEquals(75.0, archive.position(first.url), 0.0)
+        playback.play()
+        playback.awaitHistory()
+        assertEquals(listOf(first.url to 90_000L), player.loads)
+        assertEquals(90_000L, player.position)
+        assertEquals("bij het starten bewaard", 90.0, archive.position(first.url), 0.0)
+        assertTrue(player.playWhenReady)
+        player.sound()
+    }
+
+    @Test
+    fun theSavedPositionIsNotOverwrittenWhileStarting() = runBlocking {
+        archive.savePosition(42.5, first.url)
+        val playback = playback()
+        playback.select(first)
+        // Nog niet op zijn plek: de positie van de speler (0) telt niet.
+        playback.save()
+        playback.awaitHistory()
+        assertEquals(42_500L, player.position)
+        assertEquals(42.5, archive.position(first.url), 0.0)
+        playback.pause()
+    }
+
+    @Test
+    fun startingGivesUpWithRetryWhenNoSoundComes() = runBlocking {
+        // 15 seconden op de telefoon, hier 1,5.
+        val playback = playback()
+        playback.choose(first)
+        delay(1_000)
+        assertTrue(playback.active)
+        delay(800)
+        assertFalse(playback.active)
+        assertTrue(playback.playbackFailed)
+        assertEquals(Message.PlayFailed, playback.message)
+        assertFalse(player.loaded)
+        // Retry start opnieuw.
+        playback.play()
+        assertNull(playback.message)
+        player.sound()
+        delay(1_800)
+        assertTrue("met geluid geen time-out", playback.active)
+        playback.pause()
     }
 
     @Test

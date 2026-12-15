@@ -173,7 +173,8 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
             return
         }
         run {
-            val found = Catalog.episodes(url) ?: throw IllegalStateException("No feed")
+            // Sinds iOS f81db92 mag openen hooguit 20 seconden duren.
+            val found = Catalog.episodes(url, timeoutMs = Catalog.INTERACTIVE_TIMEOUT_MS) ?: throw IllegalStateException("No feed")
             validators = found.validators
             episodes = found.episodes
             if (episodes.isEmpty()) message = R.string.feed_has_no_audio
@@ -211,6 +212,9 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
         request = scope.launch {
             try {
                 work()
+            } catch (_: Catalog.TooSlow) {
+                // Sinds iOS f81db92: na 20 seconden zonder antwoord een eigen melding.
+                if (currentCoroutineContext().isActive) message = R.string.server_too_slow
             } catch (_: Exception) {
                 if (currentCoroutineContext().isActive) message = R.string.load_failed
             }
@@ -299,10 +303,8 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                         }
                     }
                 } else if (state.query.isBlank() && state.shows.isEmpty() && !state.loading && state.message == null) {
-                    // Wat je volgt staat er alleen als het zoekveld leeg is (iOS 5185960).
-                    if (library.follows.isNotEmpty()) {
-                        item { SectionTitle(stringResource(R.string.following)) }
-                    }
+                    // Wat je volgt staat er alleen als het zoekveld leeg is (iOS 5185960), zonder kop
+                    // "Following" erboven (sinds iOS 6c698b5).
                     items(library.follows) { show ->
                         Column(Modifier.content()) {
                             val newest = show.episodes.firstOrNull()

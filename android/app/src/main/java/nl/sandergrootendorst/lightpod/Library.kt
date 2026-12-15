@@ -37,19 +37,23 @@ import java.util.UUID
 class Downloads(val directory: File, private val temporary: File) {
     fun location(url: String): File = File(directory, name(url))
 
-    /** Haalt de audio op: eerst naar een tijdelijk bestand, en pas als alles binnen is naar [location]. */
+    /** Haalt de audio op in een tijdelijk bestand. Lukt het niet, dan blijft er niets staan. */
     suspend fun fetch(url: String): File {
         temporary.mkdirs()
         val part = File(temporary, UUID.randomUUID().toString())
         try {
             Catalog.save(url, part)
-            val target = location(url)
-            directory.mkdirs()
-            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            return target
-        } finally {
+            return part
+        } catch (error: Throwable) {
             part.delete()
+            throw error
         }
+    }
+
+    /** Zet een opgehaald bestand op zijn plek (Downloads.install op iOS, sinds f81db92); een oud bestand wordt vervangen. */
+    fun install(part: File, url: String) {
+        directory.mkdirs()
+        Files.move(part.toPath(), location(url).toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
     /** Zet een download opzij, zodat hij terug kan als de database niet meewerkt. */
@@ -101,6 +105,14 @@ class Library(
     var isLoaded by mutableStateOf(false)
         private set
 
+    /** De playlist en de lijst downloads zijn gelezen; Shows en Playlists kunnen al open (sinds iOS f81db92). */
+    var collectionsReady by mutableStateOf(false)
+        private set
+
+    /** De bibliotheek kon niet geopend worden; dan staat er "Try again" in plaats van de lijsten (sinds iOS f81db92). */
+    var loadError by mutableStateOf<Message?>(null)
+        private set
+
     /** De playlist: nieuwe afleveringen komen achteraan, en met Edit zet je ze in een andere volgorde. */
     var playlist by mutableStateOf<List<Episode>>(emptyList())
         private set
@@ -141,44 +153,56 @@ class Library(
     suspend fun loadIfNeeded() {
         if (isLoaded || loading) return
         loading = true
-        val restored: Pair<List<Episode>, List<Episode>>
-        val available: List<Episode>
+        loadError = null
         try {
-            follows = withContext(io) { archive.start() }
-            restored = withContext(io) { archive.restoreCollections() }
-            available = withContext(io) {
-                // Ontbrekende bestanden (bijvoorbeeld na het wissen van de opslag) uit de lijst halen.
-                val found = availableDownloads(restored.first)
-                val names = found.mapTo(HashSet()) { it.id }
-                for (missing in restored.first) {
-                    if (missing.id !in names) archive.removeItem(missing.id, EpisodeArchive.Collection.Downloads)
-                }
-                found
+            val restored: Pair<List<Episode>, List<Episode>>
+            try {
+                follows = withContext(io) { archive.start() }
+                restored = withContext(io) { archive.restoreCollections() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                loadError = Message.LibraryUnavailable(error.description)
+                return
             }
-        } catch (error: CancellationException) {
+            // Sinds iOS f81db92 staat de playlist er al voordat de downloads op het toestel nagekeken zijn.
+            playlist = restored.second
+            playlistIDs = restored.second.mapTo(HashSet()) { it.id }
+            collectionsReady = true
+            val available = withContext(io) { availableDownloads(restored.first) }
+            // Ontbrekende bestanden (bijvoorbeeld na het wissen van de opslag) uit de lijst halen. Lukt dat
+            // niet, dan een melding, maar de bibliotheek opent gewoon (sinds iOS f81db92).
+            val names = available.mapTo(HashSet()) { it.id }
+            for (missing in restored.first) {
+                if (missing.id in names) continue
+                try {
+                    withContext(io) { archive.removeItem(missing.id, EpisodeArchive.Collection.Downloads) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    message = Message.DownloadCleanupFailed
+                }
+            }
+            saved = available
+            savedIDs = available.mapTo(HashSet()) { it.id }
+            for (item in available.asReversed()) indexDownload(item)
+            downloadsVersion += 1
+            isLoaded = true
+        } finally {
             loading = false
-            throw error
-        } catch (error: Exception) {
-            message = Message.LibraryUnavailable(error.description)
-            loading = false
-            return
         }
-        saved = available
-        savedIDs = available.mapTo(HashSet()) { it.id }
-        playlist = restored.second
-        playlistIDs = restored.second.mapTo(HashSet()) { it.id }
-        for (item in available.asReversed()) indexDownload(item)
-        downloadsVersion += 1
-        isLoaded = true
-        loading = false
     }
 
-    /** Alleen de downloads waarvan het bestand er nog is (availableDownloads op iOS). */
+    /**
+     * Alleen de downloads waarvan het bestand er nog is (availableDownloads op iOS). Lukt het niet om de map
+     * te lezen, dan per bestand, en sinds iOS f81db92 valt een download alleen af als zeker is dat het
+     * bestand er niet is (niet bij bijvoorbeeld een leesfout).
+     */
     private fun availableDownloads(entries: List<Episode>): List<Episode> {
         if (entries.isEmpty()) return entries
         val names = downloads.directory.list()?.toHashSet()
         return if (names != null) entries.filter { Downloads.name(it.url) in names }
-        else entries.filter { downloads.location(it.url).exists() }
+        else entries.filterNot { Files.notExists(downloads.location(it.url).toPath()) }
     }
 
     private fun indexDownload(episode: Episode) {
@@ -223,17 +247,26 @@ class Library(
      * in de lijst downloads. Lukt het opslaan in de database niet, dan gaat het bestand weer weg.
      */
     suspend fun download(episode: Episode, now: Long = System.currentTimeMillis()) {
-        if (episode.id in savedIDs || episode.id in busy) return
+        // Pas als de bibliotheek geladen is (sinds iOS f81db92): anders weet hij niet wat er al staat.
+        if (!isLoaded || episode.id in savedIDs || episode.id in busy) return
         busy = busy + episode.id
         try {
             val item = episode.copy(firstSeen = episode.firstSeen ?: now)
             withContext(io) {
-                val target = downloads.fetch(episode.url)
+                val part = downloads.fetch(episode.url)
                 try {
-                    archive.insertItem(item, EpisodeArchive.Collection.Downloads)
-                } catch (error: Exception) {
-                    target.delete()
-                    throw error
+                    // Sinds iOS f81db92: eerst in de lijst, dan het bestand op zijn plek. Stopt de app daartussen,
+                    // dan haalt het laden bij de volgende start de regel zonder bestand weer weg; er blijft
+                    // nooit een bestand achter dat niet in de lijst staat.
+                    val inserted = archive.insertItem(item, EpisodeArchive.Collection.Downloads)
+                    try {
+                        downloads.install(part, episode.url)
+                    } catch (error: Exception) {
+                        if (inserted > 0) archive.removeItem(item.id, EpisodeArchive.Collection.Downloads)
+                        throw error
+                    }
+                } finally {
+                    part.delete()
                 }
             }
             savedIDs = savedIDs + episode.id
@@ -254,7 +287,7 @@ class Library(
      * de database niet, dan komt het bestand terug; anders wordt het echt verwijderd.
      */
     suspend fun remove(episode: Episode) {
-        if (episode.id in busy) return
+        if (!isLoaded || episode.id in busy) return
         busy = busy + episode.id
         try {
             withContext(io) {

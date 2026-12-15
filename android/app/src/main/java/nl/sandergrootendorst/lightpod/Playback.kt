@@ -189,6 +189,11 @@ class Playback(
     private val queues: File? = null,
     /** Zo lang mag een stream na het begin haperen voordat Retry verschijnt (8 seconden op iOS). */
     private val stallTimeoutMs: Long = 8_000,
+    /**
+     * Zo lang mag het starten duren voordat Retry verschijnt (sinds iOS f81db92: 500 ms tot "starten" en dan
+     * nog 14,5 seconden, samen 15). In de tests korter, net als [startingDelayMs].
+     */
+    private val startTimeoutMs: Long = startingDelayMs * 30,
 ) : AudioPlayer.Listener {
 
     var sleepTimer by mutableStateOf<SleepTimer?>(null)
@@ -255,8 +260,8 @@ class Playback(
     var elapsedMs by mutableLongStateOf(0L)
         private set
 
-    /** Schuiven kan zodra de aflevering geladen is en zijn lengte bekend is. */
-    val canScrub: Boolean get() = player.loaded && durationMs != null
+    /** Schuiven kan zodra de aflevering geladen is, op zijn plek staat (sinds iOS f81db92) en zijn lengte bekend is. */
+    val canScrub: Boolean get() = player.loaded && positioned && durationMs != null
 
     /** Gaat omhoog als er iets in de luistergeschiedenis verandert, zodat de lijsten opnieuw laden. */
     var historyVersion by mutableIntStateOf(0)
@@ -269,6 +274,15 @@ class Playback(
     private var savedOffset = 0L
     private var selection = 0
     private var offset = 0L
+
+    /**
+     * De geladen speler staat op de goede plek en mag spelen (restored op iOS). Sinds iOS f81db92 begint het laden
+     * al terwijl de bewaarde plek nog gelezen wordt; pas daarna gaat hij naar die plek en speelt hij.
+     */
+    private var positioned by mutableStateOf(false)
+
+    /** Een plek die gekozen werd voordat de speler op zijn plek stond (requestedPosition op iOS, sinds f81db92). */
+    private var requestedPosition: Long? = null
 
     /** De app is in beeld (scenePhase .active op iOS): alleen dan loopt de schuifbalk mee. */
     private var visible = false
@@ -347,8 +361,14 @@ class Playback(
      */
     fun selectPreview(next: Episode, episodes: List<Episode>) {
         val interval = beginStartup(next)
-        val token = UUID.randomUUID().toString()
-        preview = episodes
+        // Sinds iOS f81db92: dezelfde lijst van dezelfde podcast houdt zijn bestand, en dat wordt niet opnieuw geschreven.
+        val current = source
+        val token = if (current is PlaybackSource.Preview && preview == episodes) {
+            current.token
+        } else {
+            preview = episodes
+            UUID.randomUUID().toString()
+        }
         choose(next, PlaybackSource.Preview(token), interval, snapshot = episodes)
     }
 
@@ -391,8 +411,16 @@ class Playback(
         sessionWrites = scope.launch {
             previous?.join()
             try {
+                val old = settings.session?.let { stored ->
+                    try {
+                        PlaybackSource.fromJson(JSONObject(stored).getJSONObject("source"))
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
                 val file = (from as? PlaybackSource.Preview)?.let { queueFile(it.token) }
-                if (snapshot != null && file != null) {
+                // Sinds iOS f81db92 alleen als de lijst nog niet bewaard is: dezelfde lijst blijft staan.
+                if (snapshot != null && file != null && old != from) {
                     val text = JSONArray().apply { snapshot.forEach { put(JSONObject(it.toJson())) } }.toString()
                     withContext(io) {
                         // Eerst naar een tijdelijk bestand, zodat er nooit een halve lijst staat (.atomic op iOS).
@@ -402,13 +430,6 @@ class Playback(
                             temporary.delete()
                             throw IllegalStateException("couldn't store the show queue")
                         }
-                    }
-                }
-                val old = settings.session?.let { stored ->
-                    try {
-                        PlaybackSource.fromJson(JSONObject(stored).getJSONObject("source"))
-                    } catch (_: Exception) {
-                        null
                     }
                 }
                 if (from != null) {
@@ -507,7 +528,9 @@ class Playback(
         val current = episode
         advancing = from != null && current != null
         halt()
-        seek(0)
+        // De volgende keer vooraan (sinds iOS f81db92 zonder eerst nog naar het begin te springen).
+        offset = 0
+        storeOffset()
         unload()
         if (stopHere) cancelSleepTimer()
         if (from == null || current == null) return
@@ -655,6 +678,8 @@ class Playback(
     }
 
     private fun unload() {
+        positioned = false
+        requestedPosition = null
         player.checkpointAt(null)
         remainingMinutes = null
         durationMs = null
@@ -686,21 +711,44 @@ class Playback(
         startup = scope.launch {
             delay(startingDelayMs)
             if (active && !player.playing) showsStarting = true
+            // Sinds iOS f81db92: komt er ook daarna geen geluid, dan geeft het starten het op, met Retry.
+            delay(maxOf(0, startTimeoutMs - startingDelayMs))
+            if (active && !player.playing) fail()
         }
         message = null
         startPlayer(episode)
     }
 
     private fun startPlayer(episode: Episode) {
-        if (!offsetReady) return
         if (!player.loaded) {
-            // Zoals iOS: staat de download er, dan van het toestel, anders streamen.
+            // Zoals iOS: staat de download er, dan van het toestel, anders streamen. Sinds iOS f81db92 begint het
+            // laden meteen, ook als de bewaarde plek nog gelezen wordt. Tijdens het voorbereiden laadt Media3
+            // alleen het begin van het bestand (PausedLoadControl laadt pas bij met afspelen aan), dus er gaat
+            // niets voor niets over het netwerk.
             val local = downloads?.location(episode.url)?.takeIf { it.exists() }
-            player.load(episode, local?.toURI()?.toString() ?: episode.url, offset)
-            configureTimeObserver()
+            player.load(episode, local?.toURI()?.toString() ?: episode.url, requestedPosition ?: if (offsetReady) offset else 0)
             updateRemaining()
         }
+        if (!positioned) {
+            if (!offsetReady) return
+            moveToStart()
+        }
         player.play()
+    }
+
+    /**
+     * Zet de geladen speler op de gekozen of de bewaarde plek (restoreIfReady op iOS, sinds f81db92), en bewaart
+     * die. Daarna mag hij spelen.
+     */
+    private fun moveToStart() {
+        val target = requestedPosition ?: offset
+        requestedPosition = null
+        if (player.position != target) player.seekTo(target)
+        positioned = true
+        offset = target
+        storeOffset()
+        configureTimeObserver()
+        updateRemaining()
     }
 
     private fun finishStartup() {
@@ -757,7 +805,8 @@ class Playback(
 
     /** Bewaart de positie, bij pauze en als de app naar de achtergrond gaat. */
     fun save() {
-        if (player.loaded) offset = maxOf(0, player.position)
+        // Staat de speler nog niet op zijn plek, dan zegt zijn positie niets (sinds iOS f81db92).
+        if (player.loaded && positioned) offset = maxOf(0, player.position)
         storeOffset()
     }
 
@@ -793,12 +842,12 @@ class Playback(
         ticker?.cancel()
         ticker = null
         player.checkpointAt(null)
-        if (!active || !player.loaded) return
+        if (!active || !player.loaded || !positioned) return
         if (visible) {
             ticker = scope.launch {
                 while (true) {
                     delay(1_000)
-                    if (!active || !player.loaded || !visible) return@launch
+                    if (!active || !player.loaded || !positioned || !visible) return@launch
                     val position = player.position
                     updateRemaining(position)
                     if (position - offset >= CHECKPOINT_INTERVAL) save()
@@ -817,7 +866,8 @@ class Playback(
             return
         }
         if (durationMs != duration) durationMs = duration
-        val ms = position ?: if (player.loaded) player.position else offset
+        // Sinds iOS f81db92 telt een gekozen plek waar de speler nog niet is.
+        val ms = requestedPosition ?: position ?: if (player.loaded && positioned) player.position else offset
         elapsedMs = maxOf(0, ms / 1000 * 1000)
         remainingMinutes = ceil(maxOf(0, duration - ms) / 60_000.0).toInt()
     }
@@ -825,20 +875,30 @@ class Playback(
     /** De schuifbalk is losgelaten: naar die plek, binnen de aflevering. */
     fun scrub(ms: Long) {
         val duration = durationMs ?: return
-        if (!player.loaded) return
+        if (!player.loaded || !positioned) return
         seek(ms.coerceIn(0, duration))
     }
 
     /** 15 seconden vooruit, maar niet voorbij het einde. */
     fun forward() {
-        val current = if (player.loaded) player.position else offset
+        val current = currentPosition()
         val duration = (if (player.loaded) player.duration else null)?.takeIf { it > 0 }
         seek(minOf(current + 15_000, duration ?: (current + 15_000)))
     }
 
-    fun rewind() = seek(maxOf(0, (if (player.loaded) player.position else offset) - 15_000))
+    fun rewind() = seek(maxOf(0, currentPosition() - 15_000))
+
+    /** Waar het nu is: een gekozen plek, de speler als die op zijn plek staat, of de bewaarde plek. */
+    private fun currentPosition(): Long = requestedPosition ?: if (player.loaded && positioned) player.position else offset
 
     private fun seek(ms: Long) {
+        if (episode == null) return
+        if (!player.loaded || !positioned) {
+            // Sinds iOS f81db92: de speler staat nog niet op zijn plek. Onthouden, en daar beginnen als hij start.
+            requestedPosition = ms
+            updateRemaining(ms)
+            return
+        }
         offset = ms
         updateRemaining(ms)
         storeOffset()

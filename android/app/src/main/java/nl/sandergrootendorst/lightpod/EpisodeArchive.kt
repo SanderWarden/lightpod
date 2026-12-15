@@ -78,7 +78,8 @@ class EpisodeArchive(private val db: Sql) {
         ) { Triple(it.text(0), it.text(1), it.text(2)) }
         return rows.mapNotNull { (feed, title, preview) ->
             if (feed == null || title == null) null
-            else FollowedPodcast(title, feed, listOfNotNull(preview?.let(Episode::fromJson)))
+            // Een kapotte regel slaat hij over, in plaats van de hele lijst te laten mislukken (sinds iOS f81db92).
+            else FollowedPodcast(title, feed, listOfNotNull(preview?.let(::decodeEpisode)))
         }
     }
 
@@ -99,19 +100,47 @@ class EpisodeArchive(private val db: Sql) {
             podcasts()
         }
 
+    /**
+     * Een aflevering kreeg een nieuwe audiolink (zelfde GUID): de plek, "beluisterd" en "uit Recent
+     * Episodes gehaald" gaan mee (copyListeningState op iOS, sinds f81db92). Oude downloads en de playlist
+     * kunnen nog naar de oude link wijzen; die blijft daarom ook staan.
+     */
+    private fun copyListeningState(old: String, new: String) {
+        // iOS: INSERT … SELECT … ON CONFLICT(audio) DO UPDATE SET heard=MAX(…). Android 8 kent geen UPSERT.
+        db.execute(
+            "INSERT OR IGNORE INTO history(audio,position,heard) SELECT ?,position,heard FROM history WHERE audio=?",
+            listOf(new, old),
+        )
+        db.execute(
+            "UPDATE history SET heard=1 WHERE audio=? AND heard=0 AND EXISTS(SELECT 1 FROM history WHERE audio=? AND heard=1)",
+            listOf(new, old),
+        )
+        db.execute("INSERT OR IGNORE INTO hidden_recent(audio) SELECT ? FROM hidden_recent WHERE audio=?", listOf(new, old))
+    }
+
     // RSS-feeds zijn begrensd; opzoeken via de index voorkomt dat het hele archief gelezen wordt.
     private fun merge(items: List<Episode>, feed: String, now: Long): Int {
         var count = 0
+        // Sinds iOS f81db92: sommige uitgevers gebruiken een GUID vaker. Staat hij twee keer in de feed,
+        // of hoort hij al bij twee afleveringen, dan zegt hij niet welke aflevering het is.
+        val seen = HashSet<String>()
+        val ambiguous = items.mapNotNull { it.guid }.filterTo(HashSet()) { !seen.add(it) }
         for (original in items) {
             var match = db.query("SELECT rowid,payload FROM episodes WHERE feed=? AND audio=?", listOf(feed, original.url)) {
                 it.long(0) to it.text(1)
             }.firstOrNull()
-            if (match == null && original.guid != null) {
-                match = db.query("SELECT rowid,payload FROM episodes WHERE feed=? AND guid=? LIMIT 1", listOf(feed, original.guid)) {
-                    it.long(0) to it.text(1)
-                }.firstOrNull()
+            val guid = original.guid
+            if (match == null && guid != null && guid !in ambiguous) {
+                val found = db.query("SELECT rowid,payload,audio FROM episodes WHERE feed=? AND guid=? LIMIT 2", listOf(feed, guid)) {
+                    Triple(it.long(0), it.text(1), it.text(2))
+                }
+                if (found.size == 1) {
+                    val (row, payload, old) = found.single()
+                    match = row to payload
+                    if (old != null) copyListeningState(old, original.url)
+                }
             }
-            val previous = match?.second?.let(Episode::fromJson)
+            val previous = match?.second?.let(::decodeEpisode)
             val item = original.copy(firstSeen = previous?.firstSeen ?: original.firstSeen ?: now, feedURL = feed)
             if (item == previous) continue
             val expires = seconds(expiry(item.published ?: item.firstSeen ?: now))
@@ -272,8 +301,8 @@ class EpisodeArchive(private val db: Sql) {
             sql += " AND (published,audio)<(?,?)"
             values += listOf(seconds(after.published), after.url)
         }
-        sql += " ORDER BY published DESC,audio DESC LIMIT ?"
-        return decoded(sql, values + limit.toString())
+        sql += " ORDER BY published DESC,audio DESC"
+        return decoded(sql, values, limit)
     }
 
     /** "Recent Episodes": niet verlopen of al beluisterd, per audiolink één keer, nieuwste eerst. */
@@ -301,15 +330,34 @@ class EpisodeArchive(private val db: Sql) {
             AND NOT EXISTS (SELECT 1 FROM hidden_recent WHERE audio=episodes.audio)
             AND episodes.rowid=(SELECT e.rowid FROM episodes e WHERE e.audio=episodes.audio
                 AND (e.expires>? OR history.heard=1) ORDER BY e.published DESC,e.feed LIMIT 1)
-            ORDER BY -episodes.published,episodes.audio,episodes.feed LIMIT ?
+            ORDER BY -episodes.published,episodes.audio,episodes.feed
             """
         val values = if (sparse) mutableListOf(time, time) else mutableListOf(time)
         if (after != null) {
             values += listOf(number(-(after.published?.let { it / 1000.0 } ?: DISTANT_PAST)), after.url)
         }
-        return decoded(sql, values + listOf(time, limit.toString()))
+        return decoded(sql, values + time, limit)
     }
 
-    private fun decoded(sql: String, args: List<String>): List<Episode> =
-        db.query(sql, args) { it.text(0) }.filterNotNull().map(Episode::fromJson)
+    private fun decodeEpisode(payload: String): Episode? = try {
+        Episode.fromJson(payload)
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * De afleveringen uit [sql], hooguit [limit]. Sinds iOS f81db92 slaat hij een regel over die niet te lezen
+     * is, en telt [limit] alleen de goede. iOS leest regel voor regel tot het genoeg is; [Sql] geeft alle rijen
+     * tegelijk, dus hier met LIMIT, en alleen als er kapotte regels tussen zaten nog eens met meer.
+     */
+    private fun decoded(sql: String, args: List<String>, limit: Int = Int.MAX_VALUE): List<Episode> {
+        if (limit == Int.MAX_VALUE) return db.query(sql, args) { it.text(0) }.mapNotNull { it?.let(::decodeEpisode) }
+        var fetch = limit
+        while (true) {
+            val rows = db.query("$sql LIMIT ?", args + fetch.toString()) { it.text(0) }
+            val result = rows.mapNotNull { it?.let(::decodeEpisode) }
+            if (result.size >= limit || rows.size < fetch) return result.take(limit)
+            fetch += limit - result.size
+        }
+    }
 }

@@ -13,6 +13,7 @@ fun Message.text(): String = when (this) {
     is Message.Error -> detail
     is Message.DownloadFailed -> stringResource(R.string.download_failed, title)
     Message.DownloadNotRemoved -> stringResource(R.string.download_not_removed)
+    Message.DownloadCleanupFailed -> stringResource(R.string.download_cleanup_failed)
     Message.PlaylistNotSaved -> stringResource(R.string.playlist_not_saved)
     Message.PlaylistOrderNotSaved -> stringResource(R.string.playlist_order_not_saved)
     Message.HistoryNotSaved -> stringResource(R.string.history_not_saved)

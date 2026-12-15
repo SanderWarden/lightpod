@@ -1,11 +1,14 @@
 package nl.sandergrootendorst.lightpod
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
@@ -105,10 +108,37 @@ object Catalog {
         return "https://itunes.apple.com/search?term=$term&entity=podcast&country=$country&limit=25"
     }
 
-    suspend fun search(query: String, country: String): List<Show> =
-        request(searchUrl(query, country), FeedValidators()) { connection ->
-            if (connection.responseCode !in 200..299) throw HttpStatusException(connection.responseCode)
-            parseSearch(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+    /**
+     * Zoeken en een podcast openen in Shows mogen samen met doorverwijzingen hooguit zo lang duren
+     * (interactiveSession met timeoutIntervalForResource = 20 op iOS, sinds f81db92). Verversen niet.
+     */
+    const val INTERACTIVE_TIMEOUT_MS = 20_000L
+
+    /** De server deed er langer over dan [INTERACTIVE_TIMEOUT_MS]: "The server took too long to respond." */
+    class TooSlow : IOException("The server took too long to respond.")
+
+    /**
+     * Breekt [work] af na [timeoutMs], met [TooSlow]. Zonder [timeoutMs] geen grens. Bij het afbreken gaat de
+     * verbinding dicht ([request]); de fout die dat geeft, telt dan ook als te traag.
+     */
+    private suspend fun <T> within(timeoutMs: Long?, work: suspend () -> T): T {
+        if (timeoutMs == null) return work()
+        val started = System.nanoTime()
+        return try {
+            withTimeout(timeoutMs) { work() }
+        } catch (error: Exception) {
+            val late = System.nanoTime() - started >= timeoutMs * 1_000_000
+            if (error is TimeoutCancellationException || (error !is CancellationException && late)) throw TooSlow()
+            throw error
+        }
+    }
+
+    suspend fun search(query: String, country: String, timeoutMs: Long = INTERACTIVE_TIMEOUT_MS): List<Show> =
+        within(timeoutMs) {
+            request(searchUrl(query, country), FeedValidators()) { connection ->
+                if (connection.responseCode !in 200..299) throw HttpStatusException(connection.responseCode)
+                parseSearch(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+            }
         }
 
     /** Zoals Catalog.search: alleen resultaten met een feedUrl. */
@@ -125,15 +155,20 @@ object Catalog {
         }.filter { it.feedUrl != null }
     }
 
-    /** Haalt een feed op. Geeft null als de server 304 (ongewijzigd) antwoordt op meegestuurde validators. */
-    suspend fun episodes(url: String, validators: FeedValidators = FeedValidators()): FeedContent? =
-        try {
-            readFeed(url, validators)
-        } catch (error: IOException) {
-            // Modern Android can reject a cleartext connection before a server can redirect it.
-            if (!url.startsWith("http://", ignoreCase = true) ||
-                error.message?.contains("cleartext", ignoreCase = true) != true) throw error
-            readFeed("https:" + url.substringAfter(':'), validators)
+    /**
+     * Haalt een feed op. Geeft null als de server 304 (ongewijzigd) antwoordt op meegestuurde validators.
+     * Met [timeoutMs] (een podcast openen in Shows) stopt het daarna met [TooSlow].
+     */
+    suspend fun episodes(url: String, validators: FeedValidators = FeedValidators(), timeoutMs: Long? = null): FeedContent? =
+        within(timeoutMs) {
+            try {
+                readFeed(url, validators)
+            } catch (error: IOException) {
+                // Modern Android can reject a cleartext connection before a server can redirect it.
+                if (!url.startsWith("http://", ignoreCase = true) ||
+                    error.message?.contains("cleartext", ignoreCase = true) != true) throw error
+                readFeed("https:" + url.substringAfter(':'), validators)
+            }
         }
 
     private suspend fun readFeed(url: String, validators: FeedValidators): FeedContent? =
