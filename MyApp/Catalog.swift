@@ -41,8 +41,14 @@ nonisolated enum Catalog {
     /// Longer show notes are cut, so the archive doesn't grow needlessly.
     static let maximumNotes = 10_000
 
+    static let interactiveSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForResource = 20
+        return URLSession(configuration: config)
+    }()
+
     static func data(_ url: URL) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await interactiveSession.data(from: url)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }

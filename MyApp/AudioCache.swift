@@ -7,6 +7,33 @@ nonisolated enum Downloads {
         let key = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
         return URL.applicationSupportDirectory.appending(path: "Podcasts").appending(path: key).appendingPathExtension(url.pathExtension.isEmpty ? "mp3" : url.pathExtension)
     }
+
+    @concurrent static func install(_ temporaryFile: URL, for url: URL) async throws {
+        let target = location(url)
+        var directory = target.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        if FileManager.default.fileExists(atPath: target.path) {
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: temporaryFile)
+        } else {
+            try FileManager.default.moveItem(at: temporaryFile, to: target)
+        }
+    }
+
+    @concurrent static func remove(_ id: URL, archive: EpisodeArchive) async throws {
+        let file = location(id)
+        let staging = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let exists = FileManager.default.fileExists(atPath: file.path)
+        if exists { try FileManager.default.moveItem(at: file, to: staging) }
+        do { try await archive.removeItem(id, from: .downloads) }
+        catch {
+            if exists { try FileManager.default.moveItem(at: staging, to: file) }
+            throw error
+        }
+        if exists { try? FileManager.default.removeItem(at: staging) }
+    }
 }
 
 nonisolated struct FollowedPodcast: Identifiable, Codable {
@@ -65,33 +92,37 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
         self.defaults = defaults
     }
 
+    private(set) var collectionsReady = false
     private(set) var isLoaded = false
+    private(set) var loadError: String?
     private var loading = false
 
     func loadIfNeeded() async {
         guard !isLoaded, !loading else { return }
         loading = true
+        loadError = nil
+        defer { loading = false }
         let snapshot: (saved: [Episode], playlist: [Episode])
         do {
             follows = try await archive.start(legacy: defaults.data(forKey: "follows"))
             defaults.removeObject(forKey: "follows")
             snapshot = try await archive.restoreCollections(defaults: defaults)
+            playlist = snapshot.playlist
+            playlistIDs = Set(playlist.map(\.id))
+            collectionsReady = true
             saved = await Self.availableDownloads(snapshot.saved)
             let available = Set(saved.map(\.id))
             for missing in snapshot.saved where !available.contains(missing.id) {
-                try await archive.removeItem(missing.id, from: .downloads)
+                do { try await archive.removeItem(missing.id, from: .downloads) }
+                catch { message = "Couldn’t clean up a missing download." }
             }
         } catch {
-            message = "Couldn’t open your episode library. " + error.localizedDescription
-            loading = false
+            loadError = "Couldn’t open your episode library. " + error.localizedDescription
             return
         }
-        playlist = snapshot.playlist
         savedIDs = Set(saved.map(\.id))
-        playlistIDs = Set(playlist.map(\.id))
         for item in saved.reversed() { indexDownload(item) }
         isLoaded = true
-        loading = false
     }
 
     @concurrent private static func availableDownloads(_ entries: [Episode]) async -> [Episode] {
@@ -102,7 +133,16 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
                 let names = Set(files)
                 saved.removeAll { !names.contains(Downloads.location($0.url).lastPathComponent) }
             } else {
-                saved = saved.filter { FileManager.default.fileExists(atPath: Downloads.location($0.url).path) }
+                saved.removeAll { item in
+                    do {
+                        _ = try Downloads.location(item.url).resourceValues(forKeys: [.isRegularFileKey])
+                        return false
+                    } catch let error as CocoaError {
+                        return error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
+                    } catch {
+                        return false
+                    }
+                }
             }
         }
         return saved
@@ -239,24 +279,20 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
     }
 
     func download(_ episode: Episode) async {
-        guard !savedIDs.contains(episode.id), busy.insert(episode.id).inserted else { return }
+        guard isLoaded, !savedIDs.contains(episode.id), busy.insert(episode.id).inserted else { return }
         defer { busy.remove(episode.id) }
         do {
             let (temp, response) = try await URLSession.shared.download(from: episode.url)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let target = Downloads.location(episode.url)
-            var directory = target.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try directory.setResourceValues(values)
-            if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
-            try FileManager.default.moveItem(at: temp, to: target)
             var item = episode
             item.firstSeen = item.firstSeen ?? .now
-            do { try await archive.insertItem(item, in: .downloads) }
-            catch {
-                try? FileManager.default.removeItem(at: target)
+            // Record the destination first. On restart the normal library check keeps
+            // a completed move or clears a record whose file never arrived.
+            let inserted = try await archive.insertItem(item, in: .downloads)
+            do {
+                try await Downloads.install(temp, for: item.url)
+            } catch {
+                if inserted > 0 { try await archive.removeItem(item.id, from: .downloads) }
                 throw error
             }
             savedIDs.insert(episode.id)
@@ -266,19 +302,10 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
     }
 
     func remove(_ episode: Episode) async {
-        guard busy.insert(episode.id).inserted else { return }
+        guard isLoaded, busy.insert(episode.id).inserted else { return }
         defer { busy.remove(episode.id) }
         do {
-            let file = Downloads.location(episode.url)
-            let staging = URL.temporaryDirectory.appending(path: UUID().uuidString)
-            let exists = FileManager.default.fileExists(atPath: file.path)
-            if exists { try FileManager.default.moveItem(at: file, to: staging) }
-            do { try await archive.removeItem(episode.id, from: .downloads) }
-            catch {
-                if exists { try FileManager.default.moveItem(at: staging, to: file) }
-                throw error
-            }
-            if exists { try? FileManager.default.removeItem(at: staging) }
+            try await Downloads.remove(episode.id, archive: archive)
             if let item = saved.first(where: { $0.id == episode.id }) {
                 if let feed = item.feedURL {
                     downloadsByFeed[feed]?.removeAll { $0.id == item.id }

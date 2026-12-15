@@ -1,5 +1,13 @@
-I built Lightpod for myself because I wanted a lightweight podcast player designed to use as little battery as possible. If that sounds like your kind of player, you’re welcome to use it too.
+I got tired of digging through all the extra stuff in podcast apps just to play an episode. So I built Lightpod for myself around three priorities: speed, stability, and low battery use.
 
-You decide when to check for new episodes and which ones to download. Pick an episode, press play, and turn off the screen. Lightpod remembers where you left off.
+Open it. Tap an episode. Put your phone back in your pocket. Lightpod keeps playing when you lock the screen and remembers where you left off when you pause.
 
-I only add new features if they save battery. If it uses more power, I leave it out. If you’re looking for fancy features, another player might suit you better. If you just want to listen, that’s what I built Lightpod for.
+Still using an older iPhone? That’s a good reason to keep things light. You decide when to check for new episodes and which ones to download. Lightpod only does those things when you ask, so background feed checks and surprise downloads won’t eat into your battery.
+
+Follow a show by name or RSS link. Swipe an episode into your playlist, download one before a flight, or set a sleep timer before bed.
+
+Lightpod does the basics and does them well. If a feature would slow it down, make playback less reliable, or use more battery, it doesn’t make the cut.
+
+If you want all the bells and whistles, you’ll be happier with another app. If you’ve been looking for a player this simple, I’m happy to share mine.
+
+It. Just. Plays. Podcasts.

@@ -92,6 +92,7 @@ import os
     #endif
     private var sessionReady = false
     private var seekRequest: UUID?
+    private var requestedPosition: Double?
     private var restored = false
     private let history = EpisodeArchive()
     private var historyTask: Task<Void, Never>?
@@ -143,7 +144,8 @@ import os
             if let finished = model.episode { model.removeFromRecent(finished) }
             let continuing = model.sleepTimer != .episodeEnd && model.source != nil
             model.stopPlayback(keepSession: continuing)
-            model.seek(0)
+            model.offset = 0
+            model.storeOffset()
             model.unload()
             if model.sleepTimer == .episodeEnd {
                 model.cancelSleepTimer()
@@ -220,8 +222,13 @@ import os
 
     func selectPreview(_ episode: Episode, episodes: [Episode]) {
         let interval = beginStartup(for: episode)
-        let token = UUID()
-        preview = episodes
+        let token: UUID
+        if case let .preview(existing) = source, preview == episodes {
+            token = existing
+        } else {
+            token = UUID()
+            preview = episodes
+        }
         select(episode, from: .preview(token), interval: interval, snapshot: episodes)
     }
 
@@ -281,7 +288,7 @@ import os
             do {
                 let defaults = UserDefaults.standard
                 let previous = defaults.data(forKey: "playbackSession").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
-                if let snapshot, case let .preview(token) = session.source {
+                if let snapshot, case let .preview(token) = session.source, previous?.source != session.source {
                     try JSONEncoder().encode(snapshot).write(to: Self.previewFile(token), options: .atomic)
                 }
                 defaults.set(try JSONEncoder().encode(session), forKey: "playbackSession")
@@ -358,6 +365,7 @@ import os
 
     private func unload() {
         seekRequest = nil
+        requestedPosition = nil
         durationObservation = nil
         remainingMinutes = nil
         durationSeconds = nil
@@ -407,6 +415,9 @@ import os
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard let self, self.active, self.player.timeControlStatus != .playing else { return }
             self.showsStarting = true
+            do { try await Task.sleep(for: .milliseconds(14_500)) } catch { return }
+            guard !Task.isCancelled, self.active, self.player.timeControlStatus != .playing else { return }
+            self.fail()
         }
         message = nil
         #if os(iOS) || os(visionOS)
@@ -442,9 +453,10 @@ import os
     }
 
     private func startPlayer(for episode: Episode) {
-        guard offsetReady else { return }
-        if let item = player.currentItem, restored, item.status == .readyToPlay { player.play() }
-        else if player.currentItem == nil {
+        if let item = player.currentItem {
+            if restored && item.status == .readyToPlay { player.play() }
+            else { restoreIfReady(item) }
+        } else {
             let local = Downloads.location(episode.url)
             let url = FileManager.default.fileExists(atPath: local.path) ? local : episode.url
             let item = AVPlayerItem(url: url)
@@ -457,19 +469,24 @@ import os
                 Task { @MainActor [weak self] in
                     guard let self, self.player.currentItem === item else { return }
                     if item.status == .failed { self.fail() }
-                    if item.status == .readyToPlay && !self.restored {
-                        let position = CMTime(seconds: self.offset, preferredTimescale: 600)
-                        if self.offset > 0 { _ = await self.player.seek(to: position) }
-                        guard self.player.currentItem === item else { return }
-                        self.restored = true
-                        self.configureTimeObserver()
-                        self.updateRemaining()
-                        if self.active && self.sessionReady { self.player.play() }
-                        self.updateNowPlaying()
-                    }
+                    self.restoreIfReady(item)
                 }
             }
         }
+        updateNowPlaying()
+    }
+
+    private func restoreIfReady(_ item: AVPlayerItem) {
+        guard active, sessionReady, offsetReady, item.status == .readyToPlay,
+              !restored, seekRequest == nil else { return }
+        if let target = requestedPosition ?? (offset > 0 ? offset : nil) {
+            seek(target)
+            return
+        }
+        restored = true
+        configureTimeObserver()
+        updateRemaining()
+        player.play()
         updateNowPlaying()
     }
 
@@ -583,37 +600,49 @@ import os
             return
         }
         if durationSeconds != duration { durationSeconds = duration }
-        let seconds = seekRequest != nil ? offset : (position ?? (restored ? player.currentTime().seconds : offset))
+        let seconds = requestedPosition ?? position ?? (restored ? player.currentTime().seconds : offset)
         guard seconds.isFinite else { return }
         elapsedSeconds = max(0, seconds.rounded(.down))
         remainingMinutes = Int(exactly: ceil(max(0, duration - seconds) / 60))
     }
 
     func forward() {
-        let current = restored ? player.currentTime().seconds : offset
+        let current = requestedPosition ?? (restored ? player.currentTime().seconds : offset)
         guard current.isFinite else { return }
         let duration = player.currentItem?.duration.seconds
         seek(min(current + 15, duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? current + 15))
     }
 
-    func rewind() { seek(max(0, (restored ? player.currentTime().seconds : offset) - 15)) }
+    func rewind() { seek(max(0, (requestedPosition ?? (restored ? player.currentTime().seconds : offset)) - 15)) }
 
     private func seek(_ seconds: Double) {
-        offset = seconds
+        guard seconds.isFinite, episode != nil else { return }
+        requestedPosition = seconds
         updateRemaining(position: seconds)
-        storeOffset()
-        if !isVisible { configureTimeObserver() }
-        guard let item = player.currentItem else { return }
+        guard offsetReady, let item = player.currentItem, item.status == .readyToPlay else { return }
         let request = UUID()
         seekRequest = request
         let target = CMTime(seconds: seconds, preferredTimescale: 600)
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor [weak self] in
                 guard let self, self.seekRequest == request, self.player.currentItem === item else { return }
                 self.seekRequest = nil
+                self.requestedPosition = nil
+                let actual = self.player.currentTime().seconds
+                guard finished, actual.isFinite else {
+                    if !self.restored { self.fail(); return }
+                    self.updateRemaining()
+                    self.updateNowPlaying()
+                    return
+                }
+                let starting = !self.restored
+                self.restored = true
+                self.offset = max(0, actual)
+                self.storeOffset()
+                if starting || !self.isVisible { self.configureTimeObserver() }
                 self.updateRemaining()
+                if starting && self.active && self.sessionReady { self.player.play() }
                 self.updateNowPlaying()
-                self.save()
             }
         }
         updateNowPlaying()

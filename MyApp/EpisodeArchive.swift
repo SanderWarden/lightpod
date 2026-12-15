@@ -82,6 +82,7 @@ actor EpisodeArchive {
             ordinal INTEGER PRIMARY KEY, collection TEXT NOT NULL, audio TEXT NOT NULL,
             payload TEXT NOT NULL, UNIQUE(collection,audio));
         CREATE INDEX IF NOT EXISTS collection_order ON collection_items(collection,ordinal);
+        CREATE TABLE IF NOT EXISTS legacy_recovery(source TEXT PRIMARY KEY, original BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS migration(version INTEGER PRIMARY KEY);
         """
         guard sqlite3_exec(pointer, schema, nil, nil, nil) == SQLITE_OK else {
@@ -109,13 +110,40 @@ actor EpisodeArchive {
         case playlist, downloads
     }
 
+    // Only fall back to per-record decoding when an older library is damaged.
+    private func importLegacy<T: Decodable>(_ type: T.Type, data: Data, source: String, db: OpaquePointer) throws -> [T] {
+        if let values = try? decoder.decode([T].self, from: data) { return values }
+        let backup = try Statement(db, "INSERT OR IGNORE INTO legacy_recovery(source,original) VALUES(?,?)")
+        try backup.bind([source])
+        let status = data.withUnsafeBytes {
+            data.isEmpty ? sqlite3_bind_zeroblob(backup.handle, 2, 0) : sqlite3_bind_blob64(backup.handle, 2, $0.baseAddress, UInt64($0.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        guard status == SQLITE_OK else { throw ArchiveError(errorDescription: String(cString: sqlite3_errmsg(db))) }
+        try backup.step()
+        guard let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return [] }
+        return rows.compactMap { ($0 as? [String: Any]).flatMap { decodeLegacyRow(type, $0) } }
+    }
+
+    private func decodeLegacyRow<T: Decodable>(_ type: T.Type, _ row: [String: Any]) -> T? {
+        var row = row
+        if let episodes = row["episodes"] as? [Any] {
+            row["episodes"] = episodes.filter { item in
+                guard let object = item as? [String: Any],
+                      let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
+                return (try? decoder.decode(Episode.self, from: data)) != nil
+            }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: row) else { return nil }
+        return try? decoder.decode(type, from: data)
+    }
+
     func restoreCollections(defaults: UserDefaults) throws -> (saved: [Episode], playlist: [Episode]) {
         let db = try database()
         try transaction(db) {
             guard try !Statement(db, "SELECT 1 FROM migration WHERE version=3").step() else { return }
             for collection in [Collection.playlist, .downloads] {
                 guard let data = defaults.data(forKey: collection.rawValue) else { continue }
-                var entries = try decoder.decode([Episode].self, from: data)
+                var entries = try importLegacy(Episode.self, data: data, source: collection.rawValue, db: db)
                 if collection == .downloads { entries.reverse() }
                 for var item in entries {
                     if collection == .downloads && item.firstSeen == nil { item.firstSeen = .now }
@@ -240,7 +268,7 @@ actor EpisodeArchive {
         try transaction(db) {
             guard try !Statement(db, "SELECT 1 FROM migration WHERE version=1").step() else { return }
             if let legacy {
-                for podcast in try decoder.decode([FollowedPodcast].self, from: legacy) {
+                for podcast in try importLegacy(FollowedPodcast.self, data: legacy, source: "follows", db: db) {
                     try insertPodcast(podcast, db)
                 }
             }
@@ -258,7 +286,7 @@ actor EpisodeArchive {
         var result: [FollowedPodcast] = []
         while try query.step() {
             if let link = query.text(0), let url = URL(string: link), let title = query.text(1) {
-                let preview = try query.text(2).map { try decoder.decode(Episode.self, from: Data($0.utf8)) }
+                let preview = query.text(2).flatMap(decodeEpisode)
                 result.append(FollowedPodcast(title: title, url: url, episodes: preview.map { [$0] } ?? []))
             }
         }
@@ -289,9 +317,23 @@ actor EpisodeArchive {
     }
 
     // RSS feeds are bounded; indexed identity lookups avoid decoding the archive.
+    private func copyListeningState(from old: String, to new: String, db: OpaquePointer) throws {
+        // Old downloads and playlist entries can still refer to the original URL.
+        let history = try Statement(db, """
+            INSERT INTO history(audio, position, heard)
+            SELECT ?, position, heard FROM history WHERE audio=?
+            ON CONFLICT(audio) DO UPDATE SET heard=MAX(history.heard, excluded.heard)
+            """)
+        try history.bind([new, old])
+        try history.step()
+        let hidden = try Statement(db, "INSERT OR IGNORE INTO hidden_recent SELECT ? FROM hidden_recent WHERE audio=?")
+        try hidden.bind([new, old])
+        try hidden.step()
+    }
+
     private func merge(_ items: [Episode], feed: URL, db: OpaquePointer) throws -> Int {
         let lookup = try Statement(db, "SELECT rowid,payload FROM episodes WHERE feed=? AND audio=?")
-        let byGUID = try Statement(db, "SELECT rowid,payload FROM episodes WHERE feed=? AND guid=? LIMIT 1")
+        let byGUID = try Statement(db, "SELECT rowid,payload,audio FROM episodes WHERE feed=? AND guid=? LIMIT 2")
         let write = try Statement(db, """
             INSERT INTO episodes(rowid,feed,audio,guid,published,expires,payload) VALUES(?,?,?,?,?,?,?)
             ON CONFLICT(rowid) DO UPDATE SET audio=excluded.audio,guid=excluded.guid,
@@ -299,17 +341,28 @@ actor EpisodeArchive {
             """)
         var count = 0
         let now = Date.now
+        var seenGUIDs = Set<String>()
+        let ambiguousGUIDs = Set(items.compactMap(\.guid).filter { !seenGUIDs.insert($0).inserted })
         for var item in items {
             var match = lookup
             try lookup.bind([feed.absoluteString, item.url.absoluteString])
             var exists = try lookup.step()
-            if !exists, let guid = item.guid {
+            if !exists, let guid = item.guid, !ambiguousGUIDs.contains(guid) {
                 try byGUID.bind([feed.absoluteString, guid])
                 exists = try byGUID.step()
                 match = byGUID
             }
-            let row = exists ? match.text(0) : nil
-            let previous = try match.text(1).flatMap { try decoder.decode(Episode.self, from: Data($0.utf8)) }
+            var row = exists ? match.text(0) : nil
+            var previous = match.text(1).flatMap(decodeEpisode)
+            if exists, match === byGUID, let old = match.text(2) {
+                // Publishers sometimes reuse GUIDs. Only transfer history for an unambiguous match.
+                if try match.step() {
+                    row = nil
+                    previous = nil
+                } else {
+                    try copyListeningState(from: old, to: item.url.absoluteString, db: db)
+                }
+            }
             item.firstSeen = previous?.firstSeen ?? item.firstSeen ?? now
             item.feedURL = feed
             guard item != previous else { continue }
@@ -373,10 +426,10 @@ actor EpisodeArchive {
             sql += " AND (published,audio)<(?,?)"
             values += [String((cursor.published ?? .distantPast).timeIntervalSince1970), cursor.url.absoluteString]
         }
-        sql += " ORDER BY published DESC,audio DESC LIMIT ?"
+        sql += " ORDER BY published DESC,audio DESC"
         let query = try Statement(database(), sql)
-        try query.bind(values + [String(limit)])
-        return try decoded(query)
+        try query.bind(values)
+        return try decoded(query, limit: limit)
     }
 
     func recent(now: Date, limit: Int, after cursor: Episode? = nil) throws -> [Episode] {
@@ -405,20 +458,25 @@ actor EpisodeArchive {
             AND NOT EXISTS (SELECT 1 FROM hidden_recent WHERE audio=episodes.audio)
             AND episodes.rowid=(SELECT e.rowid FROM episodes e WHERE e.audio=episodes.audio
                 AND (e.expires>? OR history.heard=1) ORDER BY e.published DESC,e.feed LIMIT 1)
-            ORDER BY -episodes.published,episodes.audio,episodes.feed LIMIT ?
+            ORDER BY -episodes.published,episodes.audio,episodes.feed
             """)
         var values: [String?] = sparse ? [time,time] : [time]
         if let cursor {
             values += [String(-(cursor.published ?? .distantPast).timeIntervalSince1970), cursor.url.absoluteString]
         }
-        try query.bind(values + [time, String(limit)])
-        return try decoded(query)
+        try query.bind(values + [time])
+        return try decoded(query, limit: limit)
     }
 
-    private func decoded(_ query: Statement) throws -> [Episode] {
+    private func decodeEpisode(_ payload: String) -> Episode? {
+        try? decoder.decode(Episode.self, from: Data(payload.utf8))
+    }
+
+    private func decoded(_ query: Statement, limit: Int = .max) throws -> [Episode] {
         var result: [Episode] = []
-        while try query.step() {
-            if let payload = query.text(0) { result.append(try decoder.decode(Episode.self, from: Data(payload.utf8))) }
+        while result.count < limit {
+            guard try query.step() else { break }
+            if let episode = query.text(0).flatMap(decodeEpisode) { result.append(episode) }
         }
         return result
     }

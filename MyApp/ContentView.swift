@@ -16,19 +16,27 @@ struct ContentView: View {
         VStack(spacing: 0) {
             header
             ZStack(alignment: .top) {
-                episodes
-                    .opacity(destination == .episodes ? 1 : 0)
-                    .disabled(destination != .episodes)
-                    .accessibilityHidden(destination != .episodes)
-                if library.isLoaded {
-                    podcasts
-                    .opacity(destination == .podcasts ? 1 : 0)
-                    .disabled(destination != .podcasts)
-                    .allowsHitTesting(destination == .podcasts)
-                    .accessibilityHidden(destination != .podcasts)
-                    if destination == .playlist { playlist }
-                } else if destination != .episodes {
-                    ProgressView("Loading library…")
+                if let error = library.loadError {
+                    VStack(spacing: 12) {
+                        Text(error).multilineTextAlignment(.center)
+                        Button("Try again") { Task { await library.loadIfNeeded() } }
+                    }
+                    .padding()
+                } else {
+                    episodes
+                        .opacity(destination == .episodes ? 1 : 0)
+                        .disabled(destination != .episodes)
+                        .accessibilityHidden(destination != .episodes)
+                    if library.collectionsReady {
+                        podcasts
+                        .opacity(destination == .podcasts ? 1 : 0)
+                        .disabled(destination != .podcasts)
+                        .allowsHitTesting(destination == .podcasts)
+                        .accessibilityHidden(destination != .podcasts)
+                        if destination == .playlist { playlist }
+                    } else if destination != .episodes {
+                        ProgressView("Loading library…")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -413,7 +421,7 @@ private struct EpisodeRow: View {
                     Label("Download", systemImage: "arrow.down.to.line")
                 }
                 .tint(Color.lightpodAccent)
-                .disabled(busy)
+                .disabled(!library.isLoaded || busy)
             }
             if !inPlaylist {
                 Button { Task { await library.togglePlaylist(episode) } } label: {
@@ -706,7 +714,7 @@ private struct CatalogView: View {
                 moreEpisodes = false
             }
         }
-        .onDisappear { request?.cancel() }
+        .onDisappear { request?.cancel(); loading = false }
     }
 
     private func editQuery(_ text: String) {
@@ -756,7 +764,7 @@ private struct CatalogView: View {
             return
         }
         run {
-            guard let found = try await Catalog.episodes(url) else { throw URLError(.badServerResponse) }
+            guard let found = try await Catalog.episodes(url, session: Catalog.interactiveSession) else { throw URLError(.badServerResponse) }
             try Task.checkCancellation()
             validators = found.validators
             episodes = found.episodes
@@ -780,7 +788,9 @@ private struct CatalogView: View {
         message = nil
         request = Task {
             do { try await work() }
-            catch {
+            catch let error as URLError where error.code == .timedOut {
+                if !Task.isCancelled { message = "The server took too long to respond. Try again." }
+            } catch {
                 if !Task.isCancelled { message = "Couldn’t load the feed or search results. Check your connection or the RSS link and try again." }
             }
             if !Task.isCancelled { loading = false }
@@ -1040,11 +1050,11 @@ private struct PlayerSheet: View {
             Button { Task { await library.download(episode) } } label: {
                 Label("Download episode", systemImage: "arrow.down.to.line")
             }
-            .disabled(saved || busy)
+            .disabled(!library.isLoaded || saved || busy)
             Button { Task { await library.remove(episode) } } label: {
                 Label("Remove download", systemImage: "trash")
             }
-            .disabled(!saved || busy)
+            .disabled(!library.isLoaded || !saved || busy)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 20))
