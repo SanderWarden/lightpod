@@ -27,10 +27,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -38,16 +37,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import nl.sandergrootendorst.lightpod.Episode
+import kotlinx.coroutines.launch
 import nl.sandergrootendorst.lightpod.Library
-import nl.sandergrootendorst.lightpod.Message
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
-import nl.sandergrootendorst.lightpod.description
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,48 +50,26 @@ import androidx.compose.ui.unit.sp
 /** De inhoud is hooguit 520 punten breed, zoals op iOS (voor tablets). */
 fun Modifier.content(): Modifier = widthIn(max = 520.dp).fillMaxWidth()
 
-/** Tegenhanger van RecentRows in ContentView.swift. */
-private class RecentRows {
-    var rows by mutableStateOf<List<Episode>>(emptyList())
-    var more by mutableStateOf(false)
-    var pages by mutableIntStateOf(1)
-
-    suspend fun load(library: Library, date: Long, page: Int) {
-        val offset = (page - 1) * 50
-        try {
-            val after = if (page == 1) null else rows.lastOrNull()
-            val result = withContext(Dispatchers.IO) { library.archive.recent(now = date, limit = 51, after = after) }
-            if (page == 1) rows = result.take(50)
-            else if (rows.size == offset) rows = rows + result.take(50)
-            more = result.size > 50
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            library.message = Message.Error(error.description)
-        }
-    }
-}
+/** Waar Recent Episodes van afhangt (Query in EpisodesList op iOS). */
+private data class RecentQuery(val version: Int, val date: Long, val history: Int, val hasFollows: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Unit) {
     val recent = remember { RecentRows() }
     val showsRecent = library.isLoaded && library.follows.isNotEmpty()
-    val version = library.archiveVersion
     val date = library.listDate
-    val history = playback.historyVersion
-    LaunchedEffect(version, date, history, showsRecent) {
-        recent.pages = 1
+    val query = RecentQuery(library.archiveVersion, date, playback.historyVersion, showsRecent)
+    val currentQuery by rememberUpdatedState(query)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(query) {
         // Volg je niets, dan is de lijst leeg (hasFollows op iOS, sinds 21645f8).
         if (!showsRecent) {
             recent.rows = emptyList()
             recent.more = false
             return@LaunchedEffect
         }
-        recent.load(library, date, 1)
-    }
-    LaunchedEffect(recent.pages) {
-        if (showsRecent && recent.pages > 1) recent.load(library, date, recent.pages)
+        recent.load(library, playback, date) { currentQuery == query }
     }
 
     // Sinds iOS 5185960: volg je niets, dan staat er een grote uitnodiging in plaats van de lijst.
@@ -128,8 +100,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 } else {
                     items(recent.rows, key = { "recent:" + it.id }) { episode ->
                         Box(Modifier.content()) {
-                            // Dismiss achter de regel haalt hem uit deze lijst (sinds iOS 21645f8).
-                            EpisodeRow(episode, playback, library, removeRecent = { playback.removeFromRecent(episode) }, select = { selected ->
+                            // Dismiss achter de regel haalt hem uit deze lijst (sinds iOS 21645f8), meteen en
+                            // zonder Undo (sinds iOS a2cdfa2).
+                            EpisodeRow(episode, playback, library, removeRecent = { recent.dismiss(episode, playback) }, select = { selected ->
                                 playback.select(selected, PlaybackSource.Recent)
                             })
                         }
@@ -138,8 +111,8 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                         item {
                             Row(Modifier.content()) {
                                 TextButton(
-                                    onClick = { recent.pages += 1 },
-                                    enabled = recent.pages <= (recent.rows.size + 49) / 50,
+                                    onClick = { scope.launch { recent.loadNext(library, playback, date) { currentQuery == query } } },
+                                    enabled = !recent.loadingNext,
                                     colors = ButtonDefaults.textButtonColors(contentColor = Mint),
                                 ) { Text(stringResource(R.string.show_more_episodes), fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                             }
@@ -166,7 +139,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 }
                 items(library.saved, key = { "download:" + it.id }) { episode ->
                     Box(Modifier.content()) {
-                        EpisodeRow(episode, playback, library, select = { selected -> playback.select(selected, PlaybackSource.Downloads) })
+                        EpisodeRow(episode, playback, library, downloadList = true, select = { selected ->
+                            playback.select(selected, PlaybackSource.Downloads)
+                        })
                     }
                 }
             }

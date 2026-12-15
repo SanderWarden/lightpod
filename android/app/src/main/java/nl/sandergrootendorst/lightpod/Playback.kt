@@ -567,10 +567,28 @@ class Playback(
         configureTimeObserver()
     }
 
-    /** Haalt een aflevering uit Recent Episodes; de lijst laadt daarna opnieuw (removeFromRecent op iOS). */
+    /**
+     * Afleveringen die uit Recent Episodes gehaald worden en nog niet bewaard zijn (pendingDismissals op iOS,
+     * sinds a2cdfa2). Zolang er een is, telt een nieuw geladen lijst niet: hij zou de aflevering terugzetten.
+     */
+    var pendingDismissals: Set<String> = emptySet()
+        private set
+
+    /**
+     * Haalt een aflevering uit Recent Episodes (removeFromRecent op iOS). Sinds iOS a2cdfa2 laadt de lijst
+     * pas opnieuw als alle weggeveegde afleveringen bewaard zijn, en dan één keer. Lukt bewaren niet, dan
+     * komt de aflevering bij dat laden terug, met een melding. Twee keer dezelfde tegelijk telt één keer.
+     */
     fun removeFromRecent(episode: Episode) {
+        if (episode.id in pendingDismissals) return
+        pendingDismissals = pendingDismissals + episode.id
         enqueueHistory {
-            if (withContext(io) { archive.hideFromRecent(episode.url) }) historyVersion += 1
+            try {
+                withContext(io) { archive.hideFromRecent(episode.url) }
+            } finally {
+                pendingDismissals = pendingDismissals - episode.id
+                if (pendingDismissals.isEmpty()) historyVersion += 1
+            }
         }
     }
 

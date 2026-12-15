@@ -37,11 +37,18 @@ class DownloadsTest {
     private val base: String
     private val downloads = Fixtures.downloads()
 
+    /** Zoals de server in de iOS-meting: elk verzoek wordt geweigerd ("vliegtuigmodus"). */
+    @Volatile private var rejecting = false
+
     init {
         server.createContext("/") { exchange ->
             requests.incrementAndGet()
             val path = exchange.requestURI.path
             when {
+                rejecting -> {
+                    exchange.sendResponseHeaders(503, -1)
+                    exchange.close()
+                }
                 path == "/old-feed" -> {
                     exchange.responseHeaders.add("Location", "/shows/feed.xml")
                     exchange.sendResponseHeaders(308, -1)
@@ -185,6 +192,26 @@ class DownloadsTest {
     }
 
     @Test
+    fun aDownloadFromAnUnreachableSourceLeavesNothingBehind() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val library = library(archive)
+        // Op deze poort luistert niets: de verbinding wordt meteen geweigerd.
+        val unreachable = episode(9).copy(url = "http://127.0.0.1:1/audio/9.mp3")
+        library.download(unreachable)
+        assertFalse(downloads.location(unreachable.url).exists())
+        assertEquals(Message.DownloadFailed(unreachable.title), library.message)
+        assertTrue(library.saved.isEmpty())
+        assertTrue(archive.downloadList().isEmpty())
+        assertTrue("de knop is weer vrij", library.busy.isEmpty())
+        assertEquals(emptyList<String>(), leftovers())
+
+        // Daarna lukt een andere download gewoon.
+        val reachable = episode(1)
+        library.download(reachable)
+        assertEquals(listOf(reachable.id), library.saved.map { it.id })
+    }
+
+    @Test
     fun aDatabaseErrorRemovesTheFileAgain() = runBlocking {
         val sql = BrokenDownloads(JdbcSql())
         val library = library(EpisodeArchive(sql))
@@ -324,6 +351,54 @@ class DownloadsTest {
         assertEquals(streamed.url, player.uris[1])
         // De tijdmeting volgt de bibliotheek (savedIDs, sinds iOS babe014).
         assertEquals(listOf("download", "stream"), trace.media)
+    }
+
+    // Uit het iOS-meetprotocol (PLAYBACK-MEASUREMENTS.md): een download speelt in vliegtuigmodus, ook
+    // vooruitspoelen en na een herstart, zonder één netwerkverzoek. Hier weigert de server alles.
+
+    @Test
+    fun downloadsPlayWithoutTheNetworkAlsoAfterARestart() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val settings = MemorySettings()
+        val player = FakePlayer()
+        val older = episode(1)
+        val newer = episode(2)
+        val first = library(archive)
+        first.download(older, now = 1)
+        first.download(newer, now = 2)
+        assertEquals(listOf(newer.id, older.id), first.saved.map { it.id })
+
+        rejecting = true
+        val counted = requests.get()
+        val before = Playback(archive, player, settings, this, startingDelayMs = 50, downloads = downloads).also { it.attach(first) }
+        before.select(newer, PlaybackSource.Downloads)
+        before.awaitHistory()
+        player.duration = 3_600_000
+        player.listener?.onDurationChanged()
+        player.sound()
+        before.scrub(600_000)
+        before.pause()
+        before.awaitHistory()
+        before.awaitQueue()
+
+        // De app is helemaal afgesloten (de speler is leeg) en weer gestart.
+        player.unload()
+        val library = library(archive)
+        val after = Playback(archive, player, settings, this, startingDelayMs = 50, downloads = downloads).also { it.attach(library) }
+        assertEquals(newer.url, after.episode?.url)
+        after.play()
+        after.awaitHistory()
+        assertEquals(downloads.location(newer.url).toURI().toString(), player.uris.last())
+        assertEquals(newer.url to 600_000L, player.loads.last())
+        player.sound()
+        player.listener?.onEnded()
+        after.awaitAdvance()
+        after.awaitHistory()
+        assertEquals("verder in Downloads", older.url, after.episode?.url)
+        assertEquals(downloads.location(older.url).toURI().toString(), player.uris.last())
+        after.pause()
+        after.awaitHistory()
+        assertEquals("geen enkel netwerkverzoek", counted, requests.get())
     }
 
     // Hoesjes

@@ -215,10 +215,8 @@ class Library(
         scope.launch { download(episode) }
     }
 
-    /** Voor de prullenbak. */
-    fun startRemove(episode: Episode) {
-        scope.launch { remove(episode) }
-    }
+    /** Voor de prullenbak, en helemaal doorvegen in een lijst met downloads (sinds iOS a2cdfa2). */
+    fun startRemove(episode: Episode): Job = scope.launch { remove(episode) }
 
     /**
      * Zoals Library.download op iOS: alleen bij antwoord 200, eerst naar een tijdelijk bestand, dan

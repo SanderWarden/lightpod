@@ -9,6 +9,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Geen grote titel en geen kaart bovenaan; de minispeler laat zien wat speelt. | Hetzelfde. | = | |
 | Zonder gevolgde podcasts: "You’re not following any podcasts yet." en de knop "Add podcasts" naar Podcasts. | Hetzelfde. | = | |
 | Recent Episodes: nieuwste eerst, 50 per keer, "Show More Episodes". | Hetzelfde. | = | |
+| Helemaal doorvegen: Dismiss in Recent Episodes, Remove bij downloads; meteen weg, zonder Undo (sinds `a2cdfa2`). | Hetzelfde. | = | |
+| Wegvegen wordt eerst bewaard; daarna laadt de lijst één keer opnieuw. Lukt bewaren niet, dan komt de aflevering terug met een melding (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
 | Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
 | Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
@@ -31,6 +33,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Volgorde van toevoegen. | Hetzelfde. | = | |
 | Edit (vanaf twee): slepen in een andere volgorde, bewaard (sinds `3704d72`). | Hetzelfde, met een greep rechts; TalkBack heeft Move up en Move down. | = | |
 | Vegen: Remove from playlist, helemaal doorvegen haalt eruit. | Hetzelfde. | = | |
+| Slepen telt niet als de playlist intussen veranderde (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
 | Na een herstart verder in dezelfde lijst (sinds `50d7d2f`). | Hetzelfde. | = | |
 
@@ -77,6 +80,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | RSS: hooguit 150, dubbele audiolinks weg, herkenning op link of guid, hoesje uit `itunes:image` of `image/url`. | Hetzelfde. | = | |
+| Een feed is hooguit 8 MB (sinds `a2cdfa2`). | Hetzelfde, maar Android stopt na 150 afleveringen met lezen; een grotere feed zonder opgegeven lengte kan daardoor op Android wel lukken (IOS-SYNC.md). | ≈ | |
 | Verversen: 3 tegelijk, 1 per server, 304, groepjes van 5. | Hetzelfde. | = | |
 | Tijdens verversen of openen worden geen hoesjes opgehaald. | Hetzelfde. | = | |
 | Hoesjes in de lijsten: hooguit 2 tegelijk, een minuut niet opnieuw na een mislukking, niet in een verborgen tabblad (sinds `babe014`). | Hetzelfde; een verborgen tabblad bestaat op Android niet. | = | |

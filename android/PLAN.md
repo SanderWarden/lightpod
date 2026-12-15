@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `babe014`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `a2cdfa2`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -416,6 +416,15 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - niet nagebouwd, want Android heeft het niet nodig: iOS houdt de audiosessie actief bij de overstap naar een andere of de volgende aflevering, zodat hij niet opnieuw (traag) aangevraagd hoeft te worden. Op Android vraagt Media3 de audiofocus zelf, meteen bij afspelen, en de melding bleef bij de overstap al staan (`advancing`);
   - de koptelefoon eruit tijdens een telefoongesprek: iOS gaat na het gesprek niet meer vanzelf verder. Op Android zet Media3 het afspelen dan uit, dus daar gaat het ook niet vanzelf verder. Dat moet nog op een telefoon worden nagegaan;
   - het iOS-bouwnummer (19) geldt niet voor Android; `PLAYBACK-MEASUREMENTS.md` is van iOS (de Android-kant staat in BATTERIJ.md).
+- `a2cdfa2` (Sander, iOS build 20): wegvegen, de playlist en feeds steviger gemaakt:
+  - helemaal doorvegen werkt nu ook in Recent Episodes (Dismiss) en in lijsten met downloads (Remove), naast Remove from playlist in de playlist. De regel gaat meteen weg, zonder Undo; de knop Dismiss doet hetzelfde;
+  - wegvegen wordt één voor één bewaard. Twee keer dezelfde aflevering telt één keer. Pas als alles bewaard is, laadt Recent Episodes één keer opnieuw (`Playback.pendingDismissals`). Lukt bewaren niet, dan komt de aflevering daarbij terug, met "Couldn’t save your listening history.";
+  - Recent Episodes staat in `ui/RecentRows.kt`. Een geladen lijst telt niet als de vraag intussen veranderde, of als er nog wegvegen bewaard wordt. "Show More Episodes" laadt de volgende 50 na de laatste regel en kan pas weer als dat klaar is;
+  - slepen in Edit telt alleen als de playlist tijdens het slepen niet veranderde (bijvoorbeeld door een afgelopen aflevering). Anders blijft de playlist zoals hij is;
+  - een feed mag hooguit 8 MB zijn: met een grotere opgegeven lengte wordt hij niet gelezen, en het lezen stopt zodra het meer wordt (`Catalog.MAXIMUM_FEED_BYTES`). Verschil: Android leest een feed als stroom en stopt na 150 afleveringen; staan die in de eerste 8 MB, dan lukt een grotere feed zonder opgegeven lengte op Android wel, op iOS niet (IOS-SYNC.md);
+  - de regels in Downloads hebben al een eigen sleutel per lijst ("download:"), zoals iOS nu ook heeft;
+  - nieuwe tests uit het iOS-meetprotocol ("Playback recovery" in `PLAYBACK-MEASUREMENTS.md`): de middelste aflevering van de playlist na een herstart, met een nieuwe volgorde; Recent Episodes en een gevolgde podcast na een herstart; Retry na een afgebroken stream op dezelfde plek, ook na een herstart; een download zonder netwerk na een herstart, met nul verzoeken; een download van een onbereikbare bron. Die tests vervangen de telefooncheck niet;
+  - het iOS-bouwnummer (20) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

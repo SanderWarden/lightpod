@@ -51,6 +51,8 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
     var working by remember { mutableStateOf<List<Episode>?>(null) }
     var dragged by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableFloatStateOf(0f) }
+    // De playlist bij het begin van het slepen (sinds iOS a2cdfa2).
+    var base by remember { mutableStateOf<List<String>?>(null) }
     // Na loslaten schuift de regel nog even naar zijn plek.
     var settling by remember { mutableStateOf<String?>(null) }
     val settle = remember { Animatable(0f) }
@@ -84,16 +86,12 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
     fun finish() {
         val id = dragged ?: return
         val list = working
+        val start = base
         dragged = null
         working = null
-        if (list != null) {
-            // Is de playlist intussen veranderd, dan telt die: weg is weg, nieuw komt achteraan.
-            val current = library.playlist
-            val ids = current.mapTo(HashSet()) { it.id }
-            val kept = list.filter { it.id in ids }
-            val keptIds = kept.mapTo(HashSet()) { it.id }
-            library.reorderPlaylist(kept + current.filter { it.id !in keptIds })
-        }
+        base = null
+        // Is de playlist intussen veranderd, dan telt het slepen niet (sinds iOS a2cdfa2, zoals onMove daar).
+        if (list != null && start == library.playlist.map { it.id }) library.reorderPlaylist(list)
         val from = dragDelta
         dragDelta = 0f
         settling = id
@@ -152,6 +150,7 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
                         detectDragGestures(
                             onDragStart = {
                                 working = library.playlist
+                                base = library.playlist.map { it.id }
                                 dragDelta = 0f
                                 dragged = episode.id
                             },

@@ -169,6 +169,41 @@ class CatalogTest {
         }
     }
 
+    // Sinds iOS a2cdfa2: een feed is hooguit 8 MB.
+
+    @Test
+    fun aFeedWithAStatedLengthOverEightMegabytesIsNotRead() {
+        try {
+            Catalog.feedResponse(200, FeedValidators(), FeedValidators(), FEED, length = Catalog.MAXIMUM_FEED_BYTES + 1) {
+                error("niet lezen")
+            }
+            fail("a feed over 8 MB should be an error")
+        } catch (error: IOException) {
+            assertTrue(error.message!!.contains("8 MB"))
+        }
+    }
+
+    @Test
+    fun aFeedThatGrowsPastEightMegabytesStopsWithAnError() {
+        val notes = "<description>" + "x".repeat(9 * 1024 * 1024) + "</description>"
+        val big = feed(item(1)).replace("<title>Episode 1</title>", "<title>Episode 1</title>$notes")
+        try {
+            Catalog.feedResponse(200, FeedValidators(), FeedValidators(), FEED) { big.byteInputStream() }
+            fail("a feed over 8 MB should be an error")
+        } catch (error: IOException) {
+            assertTrue(error.message!!.contains("8 MB"))
+        }
+    }
+
+    @Test
+    fun aFeedUnderEightMegabytesIsRead() {
+        val text = feed(item(1))
+        val content = Catalog.feedResponse(200, FeedValidators(), FeedValidators(), FEED, length = text.length.toLong()) {
+            text.byteInputStream()
+        }!!
+        assertEquals(1, content.episodes.size)
+    }
+
     @Test
     fun keepsReceivedValidators() {
         val received = FeedValidators(etag = "\"v2\"", modified = "Mon, 07 Dec 2026 10:00:00 GMT")
