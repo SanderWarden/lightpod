@@ -69,8 +69,10 @@ import kotlin.math.roundToInt
 // - tikken speelt, of pauzeert wat nu speelt;
 // - naar links vegen toont de knoppen Playlist en Download (of Remove voor een download). In Recent
 //   Episodes staat daar ook Dismiss, dat de aflevering uit die lijst haalt (sinds iOS 21645f8);
-// - in de playlist staat in plaats van Playlist de rode knop "Remove from playlist", en helemaal
-//   doorvegen haalt de aflevering er meteen uit. In Edit staat rechts een greep om te slepen (iOS 3704d72).
+// - in de playlist staat in plaats van Playlist de rode knop "Remove from playlist". In Edit staat rechts
+//   een greep om te slepen (iOS 3704d72);
+// - helemaal doorvegen voert meteen de buitenste knop uit, zonder Undo: in de playlist eruit halen
+//   (iOS 3704d72), en sinds iOS a2cdfa2 ook Dismiss in Recent Episodes en Remove in een lijst met downloads.
 // TalkBack biedt dezelfde knoppen als acties op de regel aan, en in Edit "Move up" en "Move down".
 
 private val dateFormat: DateTimeFormatter =
@@ -90,7 +92,7 @@ fun shortEpisodeDate(milliseconds: Long): String {
 private val RowDivider = Color(0xFF232325)
 private val ActionWidth = 68.dp
 
-/** Vanaf welk deel van de breedte doorvegen in de playlist de aflevering eruit haalt. */
+/** Vanaf welk deel van de breedte helemaal doorvegen de buitenste knop uitvoert. */
 private const val FULL_SWIPE = 0.6f
 
 /** In Edit op de playlist: de greep (met de sleepgebaren) en de acties voor TalkBack. */
@@ -103,6 +105,8 @@ fun EpisodeRow(
     library: Library,
     select: (Episode) -> Unit,
     podcastDetail: Boolean = false,
+    /** Een lijst met alleen downloads (downloadList op iOS, sinds a2cdfa2): doorvegen verwijdert de download. */
+    downloadList: Boolean = false,
     inPlaylist: Boolean = false,
     removeRecent: (() -> Unit)? = null,
     reorder: ReorderControls? = null,
@@ -119,8 +123,10 @@ fun EpisodeRow(
     val actions = if (removeRecent != null && !inPlaylist) 3 else 2
     val reveal = with(density) { (ActionWidth * actions).toPx() }
     var width by remember { mutableIntStateOf(0) }
-    // In de playlist haalt helemaal doorvegen de aflevering eruit (allowsFullSwipe op iOS).
-    val fullSwipe = inPlaylist && width * FULL_SWIPE > reveal
+    // Helemaal doorvegen voert de buitenste knop uit (allowsFullSwipe op iOS): in de playlist, in
+    // Recent Episodes en, voor een download, in een lijst met downloads (sinds iOS a2cdfa2).
+    val fullSwipeAllowed = inPlaylist || removeRecent != null || (downloadList && saved)
+    val fullSwipe = fullSwipeAllowed && width * FULL_SWIPE > reveal
     val limit = if (fullSwipe) width.toFloat() else reveal
     fun close() = scope.launch { offset.animateTo(0f, tween(180)) }
 
@@ -132,12 +138,24 @@ fun EpisodeRow(
     val moveDownLabel = stringResource(R.string.move_down)
     val togglePlaylist = { library.startTogglePlaylist(episode) }
     val toggleDownload = { if (saved) library.startRemove(episode) else library.startDownload(episode) }
-    fun removeFromPlaylist() = scope.launch {
+    /** De regel schuift helemaal weg terwijl [work] loopt; staat hij er daarna nog ([stillShown]), dan komt hij terug. */
+    fun swipeAway(stillShown: () -> Boolean, work: suspend () -> Unit) = scope.launch {
         if (width > 0) offset.animateTo(-width.toFloat(), tween(180))
-        library.startRemoveFromPlaylist(episode).join()
+        work()
         // Lukt het niet, dan komt de regel terug (met een melding).
-        if (episode.id in library.playlistIDs) offset.animateTo(0f, tween(180))
+        if (stillShown()) offset.animateTo(0f, tween(180))
     }
+    fun removeFromPlaylist() = swipeAway({ episode.id in library.playlistIDs }) { library.startRemoveFromPlaylist(episode).join() }
+    fun removeDownload() = swipeAway({ episode.id in library.savedIDs }) { library.startRemove(episode).join() }
+    // Dismiss haalt de regel meteen uit de lijst (sinds iOS a2cdfa2); daarna staat de schuif weer op nul.
+    fun dismiss(remove: () -> Unit) = scope.launch {
+        if (width > 0) offset.animateTo(-width.toFloat(), tween(180))
+        remove()
+        offset.snapTo(0f)
+    }
+    // Bij doorvegen groeit de buitenste knop mee over de vrijgekomen ruimte.
+    val stretched = if (!fullSwipe) ActionWidth
+    else with(density) { max(ActionWidth.toPx(), -offset.value - ActionWidth.toPx() * (actions - 1)).toDp() }
 
     // In Edit kun je niet vegen; een open regel gaat dicht.
     LaunchedEffect(reorder != null) { if (reorder != null) offset.snapTo(0f) }
@@ -162,7 +180,15 @@ fun EpisodeRow(
                 }
             }
             if (saved) {
-                SwipeAction(stringResource(R.string.remove), LightpodIcons.Trash, BarBorder, Color.White) {
+                // In een lijst met downloads is dit de buitenste knop.
+                val outermost = !inPlaylist && removeRecent == null
+                SwipeAction(
+                    stringResource(R.string.remove),
+                    LightpodIcons.Trash,
+                    BarBorder,
+                    Color.White,
+                    width = if (outermost) stretched else ActionWidth,
+                ) {
                     toggleDownload()
                     close()
                 }
@@ -173,8 +199,6 @@ fun EpisodeRow(
                 }
             }
             if (inPlaylist) {
-                // Bij doorvegen groeit de rode knop mee over de vrijgekomen ruimte.
-                val stretched = with(density) { max(ActionWidth.toPx(), -offset.value - ActionWidth.toPx()).toDp() }
                 SwipeAction(
                     stringResource(R.string.remove_from_playlist),
                     LightpodIcons.ListRemove,
@@ -183,9 +207,8 @@ fun EpisodeRow(
                     width = stretched,
                 ) { removeFromPlaylist() }
             } else if (removeRecent != null) {
-                SwipeAction(stringResource(R.string.dismiss), LightpodIcons.Close, Destructive, Color.White) {
-                    close()
-                    removeRecent()
+                SwipeAction(stringResource(R.string.dismiss), LightpodIcons.Close, Destructive, Color.White, width = stretched) {
+                    dismiss(removeRecent)
                 }
             }
         }
@@ -201,7 +224,11 @@ fun EpisodeRow(
                         detectHorizontalDragGestures(
                             onDragEnd = {
                                 if (fullSwipe && offset.value < -width * FULL_SWIPE) {
-                                    removeFromPlaylist()
+                                    when {
+                                        inPlaylist -> removeFromPlaylist()
+                                        removeRecent != null -> dismiss(removeRecent)
+                                        else -> removeDownload()
+                                    }
                                 } else {
                                     scope.launch { offset.animateTo(if (offset.value < -reveal / 2) -reveal else 0f, tween(180)) }
                                 }

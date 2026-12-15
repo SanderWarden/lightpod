@@ -13,6 +13,7 @@ import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -143,16 +144,32 @@ object Catalog {
                 sent = validators,
                 received = FeedValidators(connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified")),
                 base = connection.url.toString(),
+                length = connection.contentLengthLong,
                 body = { connection.inputStream },
             )
         }
 
-    /** Het deel van Catalog.episodes na het antwoord van de server, los te testen. */
-    fun feedResponse(status: Int, sent: FeedValidators, received: FeedValidators, base: String, body: () -> InputStream): FeedContent? {
+    /** Een feed groter dan dit geeft een fout (BoundedTransfer met 8 MB op iOS, sinds a2cdfa2). */
+    const val MAXIMUM_FEED_BYTES = 8L * 1024 * 1024
+
+    /**
+     * Het deel van Catalog.episodes na het antwoord van de server, los te testen. [length] is de lengte
+     * die de server opgeeft (Content-Length), of -1 als die onbekend is.
+     */
+    fun feedResponse(
+        status: Int,
+        sent: FeedValidators,
+        received: FeedValidators,
+        base: String,
+        length: Long = -1,
+        body: () -> InputStream,
+    ): FeedContent? {
         if (status == 304 && sent != FeedValidators()) return null
         if (status != 200) throw HttpStatusException(status)
+        // Sinds iOS a2cdfa2: groter dan 8 MB is een fout, al bij de opgegeven lengte, anders tijdens het lezen.
+        if (length > MAXIMUM_FEED_BYTES) throw IOException(FEED_TOO_LARGE)
         val reader = FeedReader(base)
-        body().use { reader.read(it) }
+        BoundedInputStream(body(), MAXIMUM_FEED_BYTES, FEED_TOO_LARGE).use { reader.read(it) }
         val link = reader.coverURL ?: return FeedContent(reader.episodes, null, received)
         val file = coverName(link)
         return FeedContent(reader.episodes.map { it.copy(coverFile = file, coverURL = link) }, link, received)
@@ -174,6 +191,8 @@ object Catalog {
         if (connection.contentLengthLong > MAXIMUM_COVER_BYTES) throw IOException("Cover too large")
         connection.inputStream.use { limited(it, MAXIMUM_COVER_BYTES) }
     }
+
+    private const val FEED_TOO_LARGE = "The feed is larger than 8 MB."
 
     /** Leest alles, maar stopt met een fout zodra het meer dan [maximum] bytes wordt. */
     fun limited(input: InputStream, maximum: Int): ByteArray {
@@ -385,4 +404,32 @@ fun feedLink(text: String): String? = try {
     if ((uri.scheme == "https" || uri.scheme == "http") && uri.host != null) text else null
 } catch (_: Exception) {
     null
+}
+
+/** Laat hooguit [maximum] bytes door; wordt het meer, dan een IOException met [message] (BoundedTransfer op iOS). */
+internal class BoundedInputStream(input: InputStream, private val maximum: Long, private val message: String) : FilterInputStream(input) {
+    private var count = 0L
+
+    override fun read(): Int {
+        val byte = super.read()
+        if (byte >= 0) counted(1)
+        return byte
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val read = super.read(buffer, offset, length)
+        if (read > 0) counted(read.toLong())
+        return read
+    }
+
+    override fun skip(n: Long): Long {
+        val skipped = super.skip(n)
+        if (skipped > 0) counted(skipped)
+        return skipped
+    }
+
+    private fun counted(bytes: Long) {
+        count += bytes
+        if (count > maximum) throw IOException(message)
+    }
 }

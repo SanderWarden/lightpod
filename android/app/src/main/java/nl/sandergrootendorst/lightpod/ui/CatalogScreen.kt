@@ -273,7 +273,8 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                     val displayed = if (onlyDownloads) downloads else state.episodes
                     items(displayed) { episode ->
                         Box(Modifier.content()) {
-                            EpisodeRow(episode, playback, library, podcastDetail = true, select = { selected ->
+                            // Met "Downloaded (n)" verwijdert helemaal doorvegen de download (sinds iOS a2cdfa2).
+                            EpisodeRow(episode, playback, library, podcastDetail = true, downloadList = onlyDownloads, select = { selected ->
                                 // Na afloop verder in deze lijst, ook na een herstart (sinds iOS 50d7d2f): alleen de
                                 // downloads van deze podcast; bij een gevolgde podcast het archief (ook voorbij de
                                 // getoonde afleveringen); anders de getoonde afleveringen.
