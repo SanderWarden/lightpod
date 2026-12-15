@@ -195,6 +195,79 @@ class ContinuePlaybackTest {
         assertTrue(after.active)
     }
 
+    // Uit het iOS-meetprotocol (PLAYBACK-MEASUREMENTS.md, "Playback recovery"): de middelste aflevering,
+    // pauze, de app helemaal afsluiten, verder via de minispeler. Daarna komt de volgende in de lijst zoals
+    // die dan is. "Herstart" is hier: een nieuwe bibliotheek en een nieuwe Playback over dezelfde opslag.
+
+    /**
+     * Kiest [episode] uit [from], pauzeert na 30 seconden, wacht tot alles bewaard is en sluit de app
+     * helemaal af: daarna is de speler leeg.
+     */
+    private suspend fun Playback.startPauseAndQuit(episode: Episode, from: PlaybackSource) {
+        start(episode, from)
+        player.position = 30_000
+        pause()
+        awaitHistory()
+        awaitQueue()
+        player.unload()
+    }
+
+    @Test
+    fun theMiddleOfThePlaylistGoesOnInTheCurrentOrderAfterARestart() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val first = library(archive)
+        for (episode in listOf(newest, middle, oldest)) first.togglePlaylist(episode)
+        playback(first).startPauseAndQuit(middle, PlaybackSource.Playlist)
+
+        // De app opnieuw starten: alles opnieuw geladen uit dezelfde opslag en de bewaarde instellingen.
+        val library = library(archive)
+        val after = playback(library)
+        assertEquals(listOf(newest.url, middle.url, oldest.url), library.playlist.map { it.url })
+        assertEquals(middle.url, after.episode?.url)
+        // Na de herstart in Edit omgezet: de oudste vooraan, de nieuwste achteraan.
+        val byUrl = library.playlist.associateBy { it.url }
+        library.reorderPlaylist(listOf(oldest, middle, newest).map { byUrl.getValue(it.url) })
+        library.awaitPlaylistOrder()
+
+        after.play()
+        after.awaitHistory()
+        assertEquals("verder op de plek van de pauze", middle.url to 30_000L, player.loads.last())
+        player.sound()
+        after.finish()
+        assertEquals("de volgende in de huidige volgorde", newest.url, after.episode?.url)
+        assertTrue(after.active)
+    }
+
+    @Test
+    fun recentEpisodesGoOnAfterARestart() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(newest, middle, oldest)))
+        playback(library(archive)).startPauseAndQuit(middle, PlaybackSource.Recent)
+
+        val after = playback(library(archive))
+        after.play()
+        after.awaitHistory()
+        player.sound()
+        after.finish()
+        assertEquals(oldest.url, after.episode?.url)
+        assertTrue(after.active)
+    }
+
+    @Test
+    fun aFollowedPodcastGoesOnAfterARestart() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        archive.setFollowed(true, FollowedPodcast("Test Cast", FEED, listOf(newest, middle, oldest)))
+        playback(library(archive)).startPauseAndQuit(middle, PlaybackSource.Feed(FEED))
+
+        val after = playback(library(archive))
+        after.play()
+        after.awaitHistory()
+        player.sound()
+        after.finish()
+        assertEquals(oldest.url, after.episode?.url)
+        assertTrue(after.active)
+    }
+
     @Test
     fun anUnfollowedPodcastGoesOnAfterARestartFromItsFile() = runBlocking {
         val queues = folder.newFolder()

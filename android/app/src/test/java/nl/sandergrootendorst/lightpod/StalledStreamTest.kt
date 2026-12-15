@@ -17,9 +17,13 @@ class StalledStreamTest {
     private val archive = EpisodeArchive(JdbcSql())
     private val player = FakePlayer()
     private val episode = Fixtures.episode(1, published = 0L)
+    private val settings = MemorySettings()
+
+    private fun CoroutineScope.playback() =
+        Playback(archive, player, settings, this, startingDelayMs = 50, stallTimeoutMs = 50)
 
     private suspend fun CoroutineScope.playing(): Playback {
-        val playback = Playback(archive, player, MemorySettings(), this, startingDelayMs = 50, stallTimeoutMs = 50)
+        val playback = playback()
         playback.select(episode)
         playback.awaitHistory()
         player.sound()
@@ -77,5 +81,38 @@ class StalledStreamTest {
         player.listener?.onStalled()
         delay(200)
         assertFalse(playback.playbackFailed)
+    }
+
+    // Uit het iOS-meetprotocol (PLAYBACK-MEASUREMENTS.md, "Playback recovery"): een lange stream onderbreken
+    // tot de buffer op is, dan Retry. De luisterpositie moet dezelfde blijven. Hier na 12:34.
+
+    @Test
+    fun retryAfterABrokenStreamStartsWhereItStopped() = runBlocking {
+        val playback = playing()
+        player.position = 754_000
+        player.listener?.onFailed()
+        playback.awaitHistory()
+        assertTrue(playback.playbackFailed)
+        assertEquals("bewaard", 754.0, archive.position(episode.url), 0.0)
+        playback.play()
+        playback.awaitHistory()
+        assertEquals(episode.url to 754_000L, player.loads.last())
+    }
+
+    @Test
+    fun retryAfterARestartStillStartsWhereTheStreamStopped() = runBlocking {
+        val before = playing()
+        player.position = 754_000
+        stall()
+        delay(200)
+        assertTrue(before.playbackFailed)
+        before.awaitHistory()
+
+        // De app is intussen afgesloten en weer gestart.
+        val after = playback()
+        assertEquals(episode.url, after.episode?.url)
+        after.play()
+        after.awaitHistory()
+        assertEquals(episode.url to 754_000L, player.loads.last())
     }
 }
