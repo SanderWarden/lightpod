@@ -543,9 +543,6 @@ private struct CatalogView: View {
                         if let error = library.message { Text(error).foregroundStyle(.secondary) }
                     }
                         if embedded && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && shows.isEmpty && !loading && message == nil {
-                            if !library.follows.isEmpty {
-                                Text("Following").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                            }
                                 ForEach(library.follows) { show in
                                     Button {
                                         open(show.url, title: show.title)
