@@ -205,6 +205,7 @@ private struct EpisodesList<Invitation: View>: View {
     @ViewBuilder let invitation: () -> Invitation
     @State private var rows: [Episode] = []
     @State private var more = false
+    @State private var pullingToRefresh = false
     @State private var loadingNext = false
 
     private struct Query: Equatable {
@@ -224,7 +225,6 @@ private struct EpisodesList<Invitation: View>: View {
             if library.isLoaded && library.follows.isEmpty {
                 if !library.saved.isEmpty { invitation() }
             } else {
-                if library.refreshing { ProgressView("Checking for new episodes…").listRowSeparator(.hidden) }
                 if library.isLoaded {
                     ForEach(rows) { episode in
                         EpisodeRow(removeRecent: {
@@ -279,13 +279,19 @@ private struct EpisodesList<Invitation: View>: View {
         }
         .listStyle(.plain)
         .overlay {
-            if library.isLoaded && library.follows.isEmpty && library.saved.isEmpty {
+            if library.refreshing && !pullingToRefresh {
+                ProgressView().allowsHitTesting(false)
+            } else if library.isLoaded && library.follows.isEmpty && library.saved.isEmpty {
                 invitation()
             }
         }
         .frame(maxWidth: 568)
         .frame(maxWidth: .infinity)
-        .refreshable { await library.pullToRefresh() }
+        .refreshable {
+            pullingToRefresh = true
+            defer { pullingToRefresh = false }
+            await library.pullToRefresh()
+        }
         .task(id: query) {
             guard query.hasFollows else { rows = []; more = false; return }
             await load(query, after: nil)
@@ -912,22 +918,33 @@ private struct PlayerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var notesOpen = false
+    @State private var contentHeight: CGFloat = 240
 
     var body: some View {
         Group {
             if let episode = playback.episode {
                 ViewThatFits(in: .vertical) {
-                    content(episode)
-                    ScrollView { content(episode) }
+                    measuredContent(episode)
+                    ScrollView { measuredContent(episode) }
                 }
             }
         }
         .sheet(isPresented: $notesOpen) {
             ShowNotes(html: playback.episode?.notes ?? "")
         }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(contentHeight)])
         .presentationDragIndicator(.visible)
         .presentationBackground(.black)
+    }
+
+    private func measuredContent(_ episode: Episode) -> some View {
+        content(episode)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { geometry in
+                ceil(geometry.size.height)
+            } action: { height in
+                if height > 0 { contentHeight = height }
+            }
     }
 
     private func content(_ episode: Episode) -> some View {
@@ -965,7 +982,6 @@ private struct PlayerSheet: View {
             }
             controls(episode)
                 .padding(.top, 10)
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
