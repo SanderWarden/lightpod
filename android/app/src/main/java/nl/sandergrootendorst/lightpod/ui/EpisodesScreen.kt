@@ -27,9 +27,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -77,9 +79,19 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
     val invitation = library.isLoaded && library.follows.isEmpty()
     val centered = invitation && library.saved.isEmpty()
 
+    // Eén teken dat er ververst wordt (sinds iOS 12b5d1c): na omlaag trekken het trekrondje bovenaan, na de
+    // knop in de kop een los wieltje midden in beeld. Omlaag trekken tijdens verversen neemt het over.
+    var pulling by remember { mutableStateOf(false) }
+    LaunchedEffect(library.refreshing) { if (!library.refreshing) pulling = false }
+
     PullToRefreshBox(
-        isRefreshing = library.refreshing,
-        onRefresh = { if (showsRecent && !library.refreshing) library.toggleRefresh() },
+        isRefreshing = library.refreshing && pulling,
+        onRefresh = {
+            if (showsRecent) {
+                pulling = true
+                if (!library.refreshing) library.toggleRefresh()
+            }
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
@@ -92,9 +104,6 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
                 item { AddPodcastsInvitation(onAddPodcasts) }
             } else {
                 // De verversknop staat in de kop bovenaan (Ralfs ontwerp).
-                if (library.refreshing) {
-                    item { Progress(stringResource(R.string.checking_for_new_episodes)) }
-                }
                 if (!library.isLoaded) {
                     item { Progress(stringResource(R.string.loading_library)) }
                 } else {
@@ -151,6 +160,10 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             playback.message?.let { message ->
                 item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
             }
+        }
+        // Verversen via de knop: alleen een wieltje, zonder tekst; tikken gaat erdoorheen naar de lijst.
+        if (library.refreshing && !pulling) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp), strokeWidth = 2.dp, color = Secondary)
         }
     }
 }

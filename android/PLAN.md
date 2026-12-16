@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `6c698b5`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `12b5d1c`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -390,7 +390,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - onder "…" staan Show notes, de playlist en downloaden of de download verwijderen. **Nieuw: shownotes.** De feedlezer bewaart per aflevering `description`, anders `content:encoded`, anders `itunes:summary`, hooguit 10.000 tekens (`Episode.notes`, in de JSON van het archief, dus zonder nieuwe databaseversie). Ze verschijnen na de volgende verversing of bij het openen van een podcast. De shownotes openen in een eigen blad; links zijn aan te tikken;
   - de accentkleur is `#63E6E2` in plaats van Apple's mint (`#00DAC3`);
   - verschillen tussen de twee: Android tekent de schuifbalk zelf (dun, met een klein bolletje), iOS houdt de gewone `Slider` in de accentkleur. Op een podcastpagina verbergt Android de kleine kop; iOS laat hem staan boven de navigatiebalk.
-- `fce986f` (Sander, op het iOS-ontwerp): de teksten groeien mee met de lettergrootte van het systeem, en het afspeelblad schuift als het met grote letters niet meer past, zodat de knoppen bereikbaar blijven. Op Android groeiden de teksten al mee (ze staan in `sp`); nieuw is dat het afspeelblad schuift. Verschil: op iOS kun je het blad ook omhoog trekken tot schermhoogte (bij de grootste letters staat het meteen zo); op Android is het blad zo hoog als de inhoud, hooguit 90% van het scherm, en schuift het daarboven.
+- `fce986f` (Sander, op het iOS-ontwerp): de teksten groeien mee met de lettergrootte van het systeem, en het afspeelblad schuift als het met grote letters niet meer past, zodat de knoppen bereikbaar blijven. Op Android groeiden de teksten al mee (ze staan in `sp`); nieuw is dat het afspeelblad schuift. Verschil: bij de grootste letters staat het iOS-blad op schermhoogte; op Android is het blad zo hoog als de inhoud, hooguit 90% van het scherm, en schuift het daarboven. (Tot `12b5d1c` kon je het iOS-blad ook omhoog trekken tot schermhoogte.)
 - `3704d72` (Sander, iOS build 16): de playlist in een andere volgorde zetten, en eruit halen met vegen:
   - op Playlists staat vanaf twee afleveringen Edit in de kop (Done om te stoppen). In Edit heeft elke regel rechts een greep; daaraan sleep je een aflevering naar een andere plek. Bij de rand van de lijst schuift de lijst mee. Edit gaat uit op een ander tabblad of als er minder dan twee afleveringen over zijn;
   - de nieuwe volgorde staat meteen in beeld en wordt daarna bewaard (`EpisodeArchive.orderPlaylist`, `Library.reorderPlaylist`): net als op iOS ruilen de afleveringen hun plaatsnummers, steeds na de vorige keer opslaan. Lukt opslaan niet, dan de melding "Couldn’t save your playlist order." en, als er intussen niet opnieuw gesleept is, weer de opgeslagen volgorde;
@@ -438,6 +438,10 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de winkelteksten in `AppStore/` zijn veranderd. De beschrijving noemt nu een "older iPhone"; voor Google Play staat dat als vraag in IOS-SYNC.md en PUBLICEREN.md;
   - het iOS-bouwnummer (21) geldt niet voor Android.
 - `6c698b5` (Sander, iOS build 22): de kop "Following" boven de gevolgde podcasts op Shows is weg. Het iOS-bouwnummer (22) geldt niet voor Android.
+- `12b5d1c` (Sander, iOS build 23): één teken bij verversen, en een afspeelblad zo hoog als zijn inhoud:
+  - de regel "Checking for new episodes…" boven Recent Episodes is weg. Na omlaag trekken staat alleen het trekrondje bovenaan; na de verversknop in de kop een los wieltje midden in beeld, zonder tekst, waar je doorheen kunt tikken. Trek je omlaag terwijl er al ververst wordt, dan neemt het trekrondje het over. Voorheen stonden op Android bij omlaag trekken het trekrondje én de regel in beeld;
+  - het afspeelblad op iOS is nu zo hoog als zijn inhoud (was: half scherm, op te trekken tot vol scherm). Op Android was het blad al zo hoog als de inhoud, dus daar verandert niets. Bij de grootste letters staat het iOS-blad op schermhoogte; het Android-blad groeit mee tot 90% van het scherm en schuift daarboven (zie `fce986f`);
+  - het iOS-bouwnummer (23) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
