@@ -13,6 +13,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Wegvegen wordt eerst bewaard; daarna laadt de lijst één keer opnieuw. Lukt bewaren niet, dan komt de aflevering terug met een melding (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
 | Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
+| Eén teken bij verversen: na omlaag trekken het trekrondje, na de knop een wieltje midden in beeld, zonder tekst (sinds `12b5d1c`). | Hetzelfde. | = | |
 | Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
 | Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
 | Lukt het openen van de bibliotheek niet: de fout met Try again (sinds `f81db92`). Recent Episodes en Shows wachten niet op het nakijken van de downloads. | Hetzelfde. | = | |
@@ -66,7 +67,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Telefoongesprek pauzeert; daarna verder. | Hetzelfde. Tijdens het gesprek blijft de pauzeknop staan (op iOS wordt het een afspeelknop). | ≈ | |
 | Koptelefoon eruit = pauze. | Hetzelfde. | = | |
 | Koptelefoon eruit tijdens een telefoongesprek: daarna niet vanzelf verder (sinds `babe014`). | Hetzelfde (Media3 zet het afspelen uit); nog na te gaan op een telefoon. | = | |
-| Minispeler: podcast, titel, status, slaaptimer, 15 s terug/vooruit, afspelen/pauze, schuifbalk. | Hetzelfde. (Ralf heeft een ander ontwerp voorgesteld, met een volledige speler: aparte PR, nog niet besloten.) | = | |
+| Minispeler: podcast, titel, status, slaaptimer, 15 s terug/vooruit, afspelen/pauze, schuifbalk. Het afspeelblad is zo hoog als zijn inhoud (sinds `12b5d1c`). | Hetzelfde. (Ralf heeft een ander ontwerp voorgesteld, met een volledige speler: aparte PR, nog niet besloten.) | = | |
 | Slaaptimer 15/30/45/60 min of einde aflevering. | Hetzelfde. | = | |
 | Schuifbalk en resttijd lopen alleen mee als de app in beeld is. | Hetzelfde (`Playback.setVisible`). | = | |
 | Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |

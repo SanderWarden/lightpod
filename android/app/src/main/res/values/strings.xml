@@ -9,7 +9,6 @@
     <!-- Episodes -->
     <string name="check_for_new_episodes">Check for new episodes</string>
     <string name="stop_refreshing">Stop refreshing</string>
-    <string name="checking_for_new_episodes">Checking for new episodes…</string>
     <string name="not_following_yet">You’re not following any podcasts yet.</string>
     <string name="add_podcasts">Add podcasts</string>
     <string name="show_more_episodes">Show More Episodes</string>
