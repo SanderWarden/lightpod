@@ -54,17 +54,21 @@ internal class RecentRows(private val io: CoroutineDispatcher = Dispatchers.IO) 
 
     private suspend fun fetch(library: Library, playback: Playback, date: Long, after: Episode?, current: () -> Boolean) {
         try {
-            val result = withContext(io) { library.archive.recent(now = date, limit = 51, after = after) }
+            // Sinds iOS b29ff40 laadt opnieuw laden minstens zoveel regels als er al stonden, zodat de lijst niet
+            // terugspringt naar 50 na "Show More Episodes".
+            val count = if (after == null) maxOf(50, rows.size) else 50
+            val result = withContext(io) { library.archive.recent(now = date, limit = count + 1, after = after) }
             if (!current() || playback.pendingDismissals.isNotEmpty()) return
-            val visible = result.take(50)
+            val visible = result.take(count)
             if (after != null) {
                 // Alleen aanvullen als de lijst nog op dezelfde plek eindigt.
                 if (rows.lastOrNull()?.id != after.id) return
                 rows = rows + visible
-            } else {
+            } else if (rows != visible) {
+                // Alleen een nieuwe lijst als er iets veranderde (sinds iOS b29ff40).
                 rows = visible
             }
-            more = result.size > 50
+            more = result.size > count
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

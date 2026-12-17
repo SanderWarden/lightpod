@@ -57,7 +57,7 @@ private data class RecentQuery(val version: Int, val date: Long, val history: In
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Unit) {
+fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean, onAddPodcasts: () -> Unit) {
     val recent = remember { RecentRows() }
     val showsRecent = library.isLoaded && library.follows.isNotEmpty()
     val date = library.listDate
@@ -76,7 +76,8 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
 
     // Sinds iOS 5185960: volg je niets, dan staat er een grote uitnodiging in plaats van de lijst.
     // Zijn er ook geen downloads, dan staat die midden op het scherm.
-    val invitation = library.isLoaded && library.follows.isEmpty()
+    // Sinds iOS b29ff40 toont "Downloads (n)" in de kop alleen de downloads: dan geen Recent Episodes en geen uitnodiging.
+    val invitation = !onlyDownloads && library.isLoaded && library.follows.isEmpty()
     val centered = invitation && library.saved.isEmpty()
 
     // Eén teken dat er ververst wordt (sinds iOS 12b5d1c): na omlaag trekken het trekrondje bovenaan, na de
@@ -100,7 +101,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = if (centered) Arrangement.Center else Arrangement.Top,
         ) {
-            if (invitation) {
+            if (onlyDownloads) {
+                // Alleen de downloads hieronder.
+            } else if (invitation) {
                 item { AddPodcastsInvitation(onAddPodcasts) }
             } else {
                 // De verversknop staat in de kop bovenaan (Ralfs ontwerp).

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -63,11 +64,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.sp
 
 // Tegenhanger van ContentView.swift: de drie tabbladen, in Ralfs ontwerp (op iOS en Android gelijk).
@@ -126,6 +127,11 @@ fun LightpodApp(library: Library, playback: Playback) {
         val canEditPlaylist = destination == Destination.Playlist && library.playlist.size > 1
         LaunchedEffect(canEditPlaylist) { if (!canEditPlaylist) playlistEditing = false }
 
+        // "Downloads (n)" in de kop van Episodes: alleen de downloads (sinds iOS b29ff40). Zijn er geen downloads
+        // meer, dan gaat het weer uit.
+        var onlyDownloads by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(library.saved.isEmpty()) { if (library.saved.isEmpty()) onlyDownloads = false }
+
         // Het afspeelblad ligt over de tabbladen heen; de terugknop sluit het eerst.
         var playerOpen by rememberSaveable { mutableStateOf(false) }
         val showsPlayer = playerOpen && playback.episode != null
@@ -155,6 +161,8 @@ fun LightpodApp(library: Library, playback: Playback) {
                             library,
                             editing = if (canEditPlaylist) playlistEditing else null,
                             onEdit = { playlistEditing = !playlistEditing },
+                            onlyDownloads = onlyDownloads,
+                            onToggleDownloads = { onlyDownloads = !onlyDownloads },
                         )
                     }
                     Box(
@@ -168,7 +176,7 @@ fun LightpodApp(library: Library, playback: Playback) {
                             // Kon de bibliotheek niet open, dan de melding met "Try again", op elk tabblad (sinds iOS f81db92).
                             loadError != null -> LibraryUnavailable(loadError) { scope.launch { library.loadIfNeeded() } }
                             destination == Destination.Episodes ->
-                                EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
+                                EpisodesScreen(library, playback, onlyDownloads, onAddPodcasts = { select(Destination.Podcasts) })
                             // Shows en Playlists wachten niet tot de downloads op het toestel nagekeken zijn (sinds iOS f81db92).
                             !library.collectionsReady -> Box(Modifier.padding(top = 24.dp)) {
                                 Progress(stringResource(R.string.loading_library))
@@ -199,17 +207,33 @@ fun LightpodApp(library: Library, playback: Playback) {
                     }
                 }
             }
-            if (showsPlayer) PlayerSheet(playback, library, onClose = { playerOpen = false })
+            if (showsPlayer) {
+                PlayerSheet(playback, library, onClose = { playerOpen = false }, onOpenShow = { episode ->
+                    // Tikken op de podcast in het afspeelblad opent zijn pagina op Shows (requestedShow op iOS, sinds b29ff40).
+                    val feed = episode.feedURL ?: return@PlayerSheet
+                    playerOpen = false
+                    select(Destination.Podcasts)
+                    focus.clearFocus()
+                    catalog.open(feed, episode.show)
+                })
+            }
         }
     }
 }
 
 /**
- * De kop bovenaan: de naam van het tabblad, op Episodes de knop om te verversen of te stoppen, en op
- * Playlists vanaf twee afleveringen Edit/Done ([editing] is dan niet null).
+ * De kop bovenaan: de naam van het tabblad, op Episodes "Downloads (n)" en de knop om te verversen of te stoppen,
+ * en op Playlists vanaf twee afleveringen Edit/Done ([editing] is dan niet null).
  */
 @Composable
-private fun Header(destination: Destination, library: Library, editing: Boolean?, onEdit: () -> Unit) {
+private fun Header(
+    destination: Destination,
+    library: Library,
+    editing: Boolean?,
+    onEdit: () -> Unit,
+    onlyDownloads: Boolean,
+    onToggleDownloads: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -231,22 +255,42 @@ private fun Header(destination: Destination, library: Library, editing: Boolean?
                 )
             }
         }
-        if (destination == Destination.Episodes) {
-            val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
-            val enabled = library.refreshing || library.follows.isNotEmpty()
+        // Sinds iOS b29ff40: "Downloads (n)" zet de lijst op alleen downloads; aan is mint.
+        if (destination == Destination.Episodes && library.saved.isNotEmpty()) {
             Box(
                 Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button) { library.toggleRefresh() }
-                    .semantics { contentDescription = label },
+                    .heightIn(min = 48.dp)
+                    .selectable(selected = onlyDownloads, role = Role.Button, onClick = onToggleDownloads)
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh,
-                    contentDescription = null,
-                    tint = if (enabled) Color.White else MetaGray,
-                    modifier = Modifier.size(20.dp),
+                Text(
+                    stringResource(R.string.downloads_count, library.saved.size),
+                    fontSize = 12.sp,
+                    color = if (onlyDownloads) Mint else MetaGray,
+                )
+            }
+        }
+        // Sinds iOS b29ff40 tekst in plaats van het pictogram: "Pull to refresh", of "Cancel" tijdens verversen. De knop
+        // staat er alleen als er iets te verversen is; TalkBack noemt hem zoals voorheen.
+        if (destination == Destination.Episodes && (library.refreshing || library.follows.isNotEmpty())) {
+            val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
+            Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    .clickable(role = Role.Button) { library.toggleRefresh() }
+                    .padding(horizontal = 10.dp)
+                    .clearAndSetSemantics {
+                        contentDescription = label
+                        role = Role.Button
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    stringResource(if (library.refreshing) R.string.cancel else R.string.pull_to_refresh),
+                    fontSize = 12.sp,
+                    color = MetaGray,
                 )
             }
         }

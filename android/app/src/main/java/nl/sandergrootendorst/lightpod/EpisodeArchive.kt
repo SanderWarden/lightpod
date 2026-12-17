@@ -52,6 +52,8 @@ class EpisodeArchive(private val db: Sql) {
                 ordinal INTEGER PRIMARY KEY, collection TEXT NOT NULL, audio TEXT NOT NULL,
                 payload TEXT NOT NULL, UNIQUE(collection,audio))""",
             "CREATE INDEX IF NOT EXISTS collection_order ON collection_items(collection,ordinal)",
+            // De aflevering die met "Play next" als volgende staat (sinds iOS b29ff40; databaseversie 3 op Android).
+            "CREATE TABLE IF NOT EXISTS next_pick(slot INTEGER PRIMARY KEY CHECK(slot=1), audio TEXT NOT NULL, originalIndex INTEGER)",
         )
 
         /** Seconden als tekst zonder E-notatie, zoals iOS de waarden als tekst meegeeft. */
@@ -177,20 +179,37 @@ class EpisodeArchive(private val db: Sql) {
         return downloads to playlist
     }
 
-    /** De audiolinks van de playlist in de opgeslagen volgorde (sinds iOS 3704d72). */
-    @Synchronized
-    fun playlistOrder(): List<String> =
-        db.query("SELECT audio FROM collection_items WHERE collection='playlist' ORDER BY ordinal") { it.text(0) }
-            .filterNotNull()
+    /**
+     * De aflevering die met "Play next" als volgende staat (NextPick op iOS, sinds b29ff40), met de plek waar hij
+     * in de playlist stond. Na "Cancel play next" gaat hij daar weer heen; zonder plek (null) blijft hij staan.
+     */
+    data class NextPick(val id: String, val originalIndex: Int?)
 
     /**
-     * Zet de playlist in de gegeven volgorde (sinds iOS 3704d72). De afleveringen ruilen hun plaatsnummers:
-     * de eerste krijgt het laagste nummer dat ze samen hadden, enzovoort. Links die niet (meer) in de
-     * playlist staan, slaat hij over.
+     * De bewaarde "Play next", of null. iOS neemt hier eerst een oude keuze uit UserDefaults over
+     * (migratie 4); Android heeft die nooit gehad.
      */
     @Synchronized
-    fun orderPlaylist(ids: List<String>) {
+    fun nextPick(): NextPick? =
+        db.query("SELECT audio,originalIndex FROM next_pick WHERE slot=1") { row ->
+            row.text(0)?.let { NextPick(it, row.text(1)?.toIntOrNull()) }
+        }.firstOrNull()
+
+    /**
+     * Bewaart de playlist in één keer (saveQueue op iOS, sinds b29ff40): een nieuwe aflevering erbij, een
+     * aflevering eruit, de "Play next" en de volgorde. De afleveringen ruilen hun plaatsnummers: de eerste
+     * krijgt het laagste nummer dat ze samen hadden, enzovoort. Links die niet (meer) in de playlist staan,
+     * slaat hij over.
+     */
+    @Synchronized
+    fun saveQueue(ids: List<String>, pick: NextPick?, adding: Episode? = null, removing: String? = null) {
         db.transaction {
+            if (adding != null) insertItem(adding, Collection.Playlist)
+            if (removing != null) removeItem(removing, Collection.Playlist)
+            db.execute("DELETE FROM next_pick")
+            if (pick != null) {
+                db.execute("INSERT INTO next_pick VALUES(1,?,?)", listOf(pick.id, pick.originalIndex?.toString()))
+            }
             val requested = ids.toSet()
             val slots = ArrayList<Long>()
             val originals = HashMap<String, Long>()
@@ -225,6 +244,19 @@ class EpisodeArchive(private val db: Sql) {
     @Synchronized
     fun removeItem(id: String, collection: Collection): Int =
         db.execute("DELETE FROM collection_items WHERE collection=? AND audio=?", listOf(collection.key, id))
+
+    /**
+     * De bewaarde plekken van deze afleveringen in seconden, alleen die verder dan 0 zijn (resumePositions op iOS,
+     * sinds b29ff40): voor "Resume · N min in" in de lijsten.
+     */
+    @Synchronized
+    fun resumePositions(ids: List<String>): Map<String, Double> {
+        if (ids.isEmpty()) return emptyMap()
+        val parameters = ids.joinToString(",") { "?" }
+        return db.query("SELECT audio,position FROM history WHERE audio IN ($parameters) AND position>0", ids) { row ->
+            row.text(0)?.let { audio -> row.text(1)?.toDoubleOrNull()?.let { audio to it } }
+        }.filterNotNull().toMap()
+    }
 
     /** De opgeslagen luisterpositie in seconden, of 0. */
     @Synchronized

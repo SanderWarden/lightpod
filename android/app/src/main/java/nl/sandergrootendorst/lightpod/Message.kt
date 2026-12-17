@@ -26,8 +26,12 @@ sealed interface Message {
     /** "Couldn’t save your playlist." */
     data object PlaylistNotSaved : Message
 
-    /** "Couldn’t save your playlist order." (sinds iOS 3704d72) */
-    data object PlaylistOrderNotSaved : Message
+    /**
+     * "Couldn’t reload your playlist." (sinds iOS b29ff40): bewaren lukte niet, en daarna lukte het ook niet om de
+     * bewaarde playlist weer te lezen. Sinds b29ff40 is "Couldn’t save your playlist order." weg; ook een
+     * mislukte volgorde geeft "Couldn’t save your playlist.".
+     */
+    data object PlaylistNotReloaded : Message
 
     /** "Couldn’t save your listening history." */
     data object HistoryNotSaved : Message
@@ -37,6 +41,9 @@ sealed interface Message {
 
     /** "Couldn’t play this episode. Check your connection and try again." */
     data object PlayFailed : Message
+
+    /** "Couldn’t play the downloaded file." (sinds iOS b29ff40): dan biedt Retry "Download again" en "Stream episode". */
+    data object DownloadedFileFailed : Message
 
     /** "Couldn’t load the next episode." (sinds iOS b6ced42) */
     data object NextEpisodeFailed : Message
