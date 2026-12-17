@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `b29ff40`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `806eda2`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -454,6 +454,13 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de database gaat naar versie 3 (de tabel `next_pick`). Er is geen overname van een oude losse "volgende" nodig: Android had die nooit;
   - niet nagebouwd: het bewaren van een plek waarheen iOS nog aan het springen is (`requestedPosition` in `save()`), want Media3 springt meteen en geeft daarna die plek; de scripts, `Tests/QueueRegression.swift` en `PLAYBACK-MEASUREMENTS.md` (die horen bij de iOS-build); de naam `CFBundleName` in `Playback-InfoPlist.xcstrings` (nu "Untitled Project"; de zichtbare naam blijft Lightpod);
   - het iOS-bouwnummer (24) geldt niet voor Android.
+- `806eda2` (Sander, iOS build 25): de meldingen bij een leeg tabblad zien er overal hetzelfde uit, en "Up next" staat wat losser van de knoppen:
+  - een nieuwe gedeelde melding (`EmptyTabMessage`): een grijs pictogram, een vette grijze titel en eventueel een regel uitleg, midden in beeld en hooguit 350 punten breed. Je tikt en veegt erdoorheen naar de lijst;
+  - Playlists: "Swipe left on an episode to add it to your playlist." staat nu midden in beeld met het playlist-pictogram, in plaats van als grijze regel bovenaan;
+  - Episodes: "Episodes from podcasts you follow appear here." staat midden in beeld met het Episodes-pictogram, alleen als Recent Episodes leeg is, er geen downloads en geen meldingen zijn en er niet ververst wordt. De uitnodiging "Add podcasts" staat er alleen nog als je niets volgt én geen downloads hebt; met downloads staat er geen uitnodiging meer boven de lijst;
+  - Shows: "No podcasts followed yet" gebruikt dezelfde melding (het antennepictogram is nu grijs in plaats van mint, de titel iets kleiner) en verschijnt pas als de bibliotheek geladen is;
+  - "Up next" en "Stops after this episode" in het afspeelblad staan 12 punten onder de knoppen (op Android was dat 6);
+  - het iOS-bouwnummer (25) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

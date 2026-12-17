@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -134,56 +133,64 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
         library.reorderPlaylist(list.toMutableList().apply { add(to, removeAt(from)) }, playback.playlistAnchor)
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (rows.isEmpty()) {
-            item { Text(stringResource(R.string.playlist_empty), color = Secondary, modifier = Modifier.content()) }
-        }
-        itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
-            val moving = episode.id == dragged || episode.id == settling
-            val reorder = if (editing) {
-                ReorderControls(
-                    handle = Modifier.pointerInput(episode.id) {
-                        detectDragGestures(
-                            onDragStart = {
-                                working = library.playlist
-                                base = library.playlist.map { it.id }
-                                dragDelta = 0f
-                                dragged = episode.id
-                            },
-                            onDragEnd = { finish() },
-                            onDragCancel = { finish() },
-                        ) { change, amount ->
-                            change.consume()
-                            dragDelta += amount.y
-                            follow()
-                        }
-                    },
-                    moveUp = if (index > 0) { { move(episode.id, -1) } } else null,
-                    moveDown = if (index < rows.size - 1) { { move(episode.id, 1) } } else null,
-                )
-            } else null
-            Box(
-                Modifier
-                    .content()
-                    .then(
-                        if (moving) {
-                            Modifier
-                                .zIndex(1f)
-                                .graphicsLayer {
-                                    translationY = if (episode.id == dragged) dragDelta else settle.value
-                                }
-                        } else {
-                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
-                        }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
+                val moving = episode.id == dragged || episode.id == settling
+                val reorder = if (editing) {
+                    ReorderControls(
+                        handle = Modifier.pointerInput(episode.id) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    working = library.playlist
+                                    base = library.playlist.map { it.id }
+                                    dragDelta = 0f
+                                    dragged = episode.id
+                                },
+                                onDragEnd = { finish() },
+                                onDragCancel = { finish() },
+                            ) { change, amount ->
+                                change.consume()
+                                dragDelta += amount.y
+                                follow()
+                            }
+                        },
+                        moveUp = if (index > 0) { { move(episode.id, -1) } } else null,
+                        moveDown = if (index < rows.size - 1) { { move(episode.id, 1) } } else null,
                     )
-            ) {
-                EpisodeRow(episode, playback, library, select, inPlaylist = true, reorder = reorder)
+                } else null
+                Box(
+                    Modifier
+                        .content()
+                        .then(
+                            if (moving) {
+                                Modifier
+                                    .zIndex(1f)
+                                    .graphicsLayer {
+                                        translationY = if (episode.id == dragged) dragDelta else settle.value
+                                    }
+                            } else {
+                                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                            }
+                        )
+                ) {
+                    EpisodeRow(episode, playback, library, select, inPlaylist = true, reorder = reorder)
+                }
             }
+        }
+        // Een lege playlist: de uitleg midden in beeld, met een pictogram (sinds iOS 806eda2; daarvoor een grijze regel
+        // bovenaan de lijst).
+        if (library.collectionsReady && rows.isEmpty()) {
+            EmptyTabMessage(
+                LightpodIcons.QueueMusic,
+                stringResource(R.string.playlist_empty),
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
     }
 }

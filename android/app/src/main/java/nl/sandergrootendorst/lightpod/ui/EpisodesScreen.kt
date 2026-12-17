@@ -45,6 +45,7 @@ import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
@@ -74,11 +75,8 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
         recent.load(library, playback, date) { currentQuery == query }
     }
 
-    // Sinds iOS 5185960: volg je niets, dan staat er een grote uitnodiging in plaats van de lijst.
-    // Zijn er ook geen downloads, dan staat die midden op het scherm.
-    // Sinds iOS b29ff40 toont "Downloads (n)" in de kop alleen de downloads: dan geen Recent Episodes en geen uitnodiging.
-    val invitation = !onlyDownloads && library.isLoaded && library.follows.isEmpty()
-    val centered = invitation && library.saved.isEmpty()
+    // Volg je niets, dan geen Recent Episodes. Sinds iOS b29ff40 toont "Downloads (n)" in de kop alleen de downloads.
+    val showsRecentList = !onlyDownloads && !(library.isLoaded && library.follows.isEmpty())
 
     // Eén teken dat er ververst wordt (sinds iOS 12b5d1c): na omlaag trekken het trekrondje bovenaan, na de
     // knop in de kop een los wieltje midden in beeld. Omlaag trekken tijdens verversen neemt het over.
@@ -99,13 +97,8 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, top = 0.dp, end = 16.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = if (centered) Arrangement.Center else Arrangement.Top,
         ) {
-            if (onlyDownloads) {
-                // Alleen de downloads hieronder.
-            } else if (invitation) {
-                item { AddPodcastsInvitation(onAddPodcasts) }
-            } else {
+            if (showsRecentList) {
                 // De verversknop staat in de kop bovenaan (Ralfs ontwerp).
                 if (!library.isLoaded) {
                     item { Progress(stringResource(R.string.loading_library)) }
@@ -129,8 +122,6 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
                                 ) { Text(stringResource(R.string.show_more_episodes), fontSize = 13.sp, fontWeight = FontWeight.Medium) }
                             }
                         }
-                    } else if (recent.rows.isEmpty()) {
-                        item { Text(stringResource(R.string.recent_empty), color = Secondary, modifier = Modifier.content()) }
                     }
                 }
             }
@@ -164,9 +155,20 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
                 item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
             }
         }
-        // Verversen via de knop: alleen een wieltje, zonder tekst; tikken gaat erdoorheen naar de lijst.
-        if (library.refreshing && !pulling) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp), strokeWidth = 2.dp, color = Secondary)
+        // Midden in beeld, over de lijst heen (de overlay op iOS), één van drie:
+        // - verversen via de knop: alleen een wieltje, zonder tekst; tikken gaat erdoorheen naar de lijst;
+        // - je volgt niets en hebt geen downloads: de uitnodiging (sinds iOS 5185960). Sinds iOS 806eda2 alleen
+        //   dan; met downloads staat er geen uitnodiging meer boven de lijst;
+        // - Recent Episodes is leeg en er is verder niets: "Episodes from podcasts you follow appear here." met
+        //   een pictogram (sinds iOS 806eda2; daarvoor een grijze regel in de lijst).
+        when {
+            library.refreshing && !pulling ->
+                CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp), strokeWidth = 2.dp, color = Secondary)
+            library.isLoaded && library.follows.isEmpty() && library.saved.isEmpty() ->
+                AddPodcastsInvitation(onAddPodcasts, Modifier.align(Alignment.Center).padding(horizontal = 16.dp))
+            library.isLoaded && !onlyDownloads && !pulling && recent.rows.isEmpty() && library.saved.isEmpty() &&
+                library.message == null && playback.message == null ->
+                EmptyTabMessage(LightpodIcons.Inbox, stringResource(R.string.recent_empty), modifier = Modifier.align(Alignment.Center))
         }
     }
 }
@@ -176,9 +178,9 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
  * tikbare uitnodiging met een vage antenne erachter. Tikken opent het tabblad Podcasts.
  */
 @Composable
-private fun AddPodcastsInvitation(onClick: () -> Unit) {
+private fun AddPodcastsInvitation(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        Modifier
+        modifier
             .content()
             .heightIn(min = 180.dp)
             .clickable(role = Role.Button, onClick = onClick)
@@ -211,6 +213,23 @@ private fun AddPodcastsInvitation(onClick: () -> Unit) {
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+/**
+ * De melding bij een leeg tabblad (EmptyTabMessage op iOS, sinds 806eda2): een grijs pictogram, een vette titel
+ * en eventueel een regel uitleg, gecentreerd en hooguit 350 punten breed. Tikken gaat erdoorheen naar de lijst.
+ */
+@Composable
+fun EmptyTabMessage(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier) {
+    Column(
+        modifier.widthIn(max = 350.dp).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MetaGray, modifier = Modifier.size(36.dp))
+        Text(title, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = MetaGray, textAlign = TextAlign.Center)
+        if (detail != null) Text(detail, fontSize = 15.sp, lineHeight = 20.sp, color = MetaGray, textAlign = TextAlign.Center)
     }
 }
 

@@ -487,7 +487,8 @@ private fun UpcomingEpisode(playback: Playback, library: Library) {
     LaunchedEffect(query) {
         next = if (query.stopping) null else playback.upcomingEpisode()
     }
-    val style = Modifier.padding(top = 6.dp)
+    // 12 punten ruimte boven de regel, alleen als die er staat (sinds iOS 806eda2).
+    val style = Modifier.padding(top = 12.dp)
     val upcoming = next
     when {
         query.stopping -> Text(stringResource(R.string.stops_after_this_episode), fontSize = 12.sp, lineHeight = 16.sp, color = MetaGray, modifier = style)
