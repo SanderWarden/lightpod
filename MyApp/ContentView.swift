@@ -152,11 +152,6 @@ struct ContentView: View {
     private var playlist: some View {
         let displayed = library.playlist
         return List {
-            if library.playlist.isEmpty {
-                Text("Swipe left on an episode to add it to your playlist.")
-                    .foregroundStyle(.secondary)
-                    .listRowSeparator(.hidden)
-            }
             ForEach(displayed) { episode in
                 EpisodeRow(inPlaylist: true, playback: playback, episode: episode, library: library) { selected in
                     playback.select(selected, from: .playlist)
@@ -169,6 +164,11 @@ struct ContentView: View {
                 var ordered = library.playlist
                 ordered.move(fromOffsets: offsets, toOffset: destination)
                 library.reorderPlaylist(ordered, after: playback.playlistAnchor)
+            }
+        }
+        .overlay {
+            if library.collectionsReady && displayed.isEmpty {
+                EmptyTabMessage(icon: "music.note.list", title: "Swipe left on an episode to add it to your playlist.")
             }
         }
         .environment(\.editMode, $playlistEditMode)
@@ -216,6 +216,27 @@ struct ContentView: View {
     }
 }
 
+private struct EmptyTabMessage: View {
+    let icon: String
+    let title: LocalizedStringKey
+    var detail: LocalizedStringKey? = nil
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.largeTitle)
+                .accessibilityHidden(true)
+            Text(title).font(.title3.bold())
+            if let detail { Text(detail).font(.subheadline) }
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Color.metaGray)
+        .padding()
+        .frame(maxWidth: 350)
+        .allowsHitTesting(false)
+    }
+}
+
 private struct EpisodesList<Invitation: View>: View {
     let library: Library
     let playback: Playback
@@ -241,10 +262,7 @@ private struct EpisodesList<Invitation: View>: View {
     var body: some View {
         let query = currentQuery
         List {
-            if !onlyDownloads {
-            if library.isLoaded && library.follows.isEmpty {
-                if !library.saved.isEmpty { invitation() }
-            } else {
+            if !onlyDownloads && !(library.isLoaded && library.follows.isEmpty) {
                 if library.isLoaded {
                     ForEach(rows) { episode in
                         RecentEpisodeRow(episode: episode, library: library, playback: playback, rows: $rows)
@@ -264,12 +282,8 @@ private struct EpisodesList<Invitation: View>: View {
                             .foregroundStyle(Color.lightpodAccent)
                             .disabled(loadingNext)
                             .listRowSeparator(.hidden)
-                    } else if rows.isEmpty {
-                        Text("Episodes from podcasts you follow appear here.").foregroundStyle(.secondary)
-                            .listRowSeparator(.hidden)
                     }
                 } else { ProgressView("Loading library…") }
-            }
             }
             let downloads = library.saved
             if !downloads.isEmpty {
@@ -299,6 +313,9 @@ private struct EpisodesList<Invitation: View>: View {
                 ProgressView().allowsHitTesting(false)
             } else if library.isLoaded && library.follows.isEmpty && library.saved.isEmpty {
                 invitation()
+            } else if library.isLoaded && !onlyDownloads && !pullingToRefresh && rows.isEmpty
+                        && library.saved.isEmpty && library.message == nil && playback.message == nil {
+                EmptyTabMessage(icon: "tray", title: "Episodes from podcasts you follow appear here.")
             }
         }
         .frame(maxWidth: 568)
@@ -676,20 +693,11 @@ private struct CatalogView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .overlay {
-                    if embedded && library.follows.isEmpty && query.isEmpty && shows.isEmpty &&
+                    if embedded && library.isLoaded && library.follows.isEmpty && query.isEmpty && shows.isEmpty &&
                         !loading && message == nil && library.message == nil {
-                        VStack(spacing: 12) {
-                            Image(systemName: "antenna.radiowaves.left.and.right")
-                                .font(.largeTitle)
-                                .foregroundStyle(Color.lightpodAccent)
-                                .accessibilityHidden(true)
-                            Text("No podcasts followed yet").font(.title2.bold())
-                            Text("Search for a podcast and choose Follow to see its latest episodes.")
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: 350)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
+                        EmptyTabMessage(icon: "antenna.radiowaves.left.and.right",
+                                        title: "No podcasts followed yet",
+                                        detail: "Search for a podcast and choose Follow to see its latest episodes.")
                     }
                 }
                 .navigationDestination(isPresented: Binding(
@@ -1049,6 +1057,7 @@ private struct UpcomingEpisode: View {
         }
         .font(.caption)
         .foregroundStyle(Color.metaGray)
+        .padding(.top, query.stopping || next != nil ? 12 : 0)
         .task(id: query) {
             let item = query.stopping ? nil : await playback.upcomingEpisode()
             if !Task.isCancelled { next = item }
