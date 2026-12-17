@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
@@ -387,10 +386,16 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                 }
             }
             // Volg je nog niets en is er niets gezocht, dan staat de uitleg midden in de lijst (een overlay op iOS).
-            if (feedTitle == null && library.follows.isEmpty() && state.query.isEmpty() && state.shows.isEmpty() &&
-                !state.loading && state.message == null && library.message == null
+            // Sinds iOS 806eda2 pas als de bibliotheek geladen is, en in dezelfde grijze stijl als op de andere tabbladen.
+            if (feedTitle == null && library.isLoaded && library.follows.isEmpty() && state.query.isEmpty() &&
+                state.shows.isEmpty() && !state.loading && state.message == null && library.message == null
             ) {
-                NoPodcastsYet(Modifier.align(Alignment.Center))
+                EmptyTabMessage(
+                    LightpodIcons.Antenna,
+                    stringResource(R.string.no_podcasts_followed),
+                    stringResource(R.string.no_podcasts_followed_hint),
+                    Modifier.align(Alignment.Center),
+                )
             }
         }
         // Het zoekveld staat vast onderaan, ook op een podcastpagina (sinds iOS 21e6f63; daarvoor bovenaan).
@@ -578,29 +583,5 @@ private fun PodcastBar(following: Boolean, showsFollow: Boolean, onBack: () -> U
 }
 
 // Sinds iOS 5185960 zonder kaart en met een mintgroene antenne, midden in de lijst.
-@Composable
-private fun NoPodcastsYet(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .widthIn(max = 350.dp)
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(LightpodIcons.Antenna, contentDescription = null, tint = Mint, modifier = Modifier.size(36.dp))
-        Text(
-            stringResource(R.string.no_podcasts_followed),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(R.string.no_podcasts_followed_hint),
-            color = Secondary,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
 /** De donkere knop "Gevolgd" (Color(white: 0.08) op iOS, sinds b29ff40). */
 private val FollowedButton = Color(0xFF141414)

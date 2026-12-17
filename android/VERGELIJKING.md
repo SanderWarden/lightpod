@@ -7,7 +7,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | Geen grote titel en geen kaart bovenaan; de minispeler laat zien wat speelt. | Hetzelfde. | = | |
-| Zonder gevolgde podcasts: "You’re not following any podcasts yet." en de knop "Add podcasts" naar Podcasts. | Hetzelfde. | = | |
+| Zonder gevolgde podcasts én zonder downloads: "You’re not following any podcasts yet." en de knop "Add podcasts" naar Podcasts, midden in beeld (sinds `806eda2` niet meer als er downloads zijn). | Hetzelfde. | = | |
+| Lege tabbladen: één grijze melding met pictogram midden in beeld, op Episodes, Playlists en Shows (sinds `806eda2`). | Hetzelfde; de pictogrammen zijn de Android-tegenhangers van de tabbladpictogrammen en de antenne. | ≈ | |
 | Recent Episodes: nieuwste eerst, 50 per keer, "Show More Episodes". | Hetzelfde. | = | |
 | Helemaal doorvegen: Dismiss in Recent Episodes, Remove bij downloads; meteen weg, zonder Undo (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Wegvegen wordt eerst bewaard; daarna laadt de lijst één keer opnieuw. Lukt bewaren niet, dan komt de aflevering terug met een melding (sinds `a2cdfa2`). | Hetzelfde. | = | |
@@ -83,7 +84,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |
 | "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
 | Een download die niet speelt: "Couldn’t play the downloaded file." en Retry met "Download again" of "Stream episode" (sinds `b29ff40`). | Hetzelfde. | = | |
-| Afspeelblad: "Up next: …" of "Stops after this episode"; tikken op de podcast opent hem op Shows (sinds `b29ff40`). | Hetzelfde. | = | |
+| Afspeelblad: "Up next: …" of "Stops after this episode", 12 punten onder de knoppen (sinds `806eda2`); tikken op de podcast opent hem op Shows (sinds `b29ff40`). | Hetzelfde. | = | |
 | Geen geluid binnen 15 seconden na het starten: Retry (sinds `f81db92`). | Hetzelfde. | = | |
 | Het laden begint al terwijl de bewaarde plek gelezen wordt; vooruit of terug tijdens het starten gaat niet verloren (sinds `f81db92`). | Hetzelfde. | = | |
 | Hapert een stream 8 seconden: Retry (sinds `50d7d2f`). | Hetzelfde; telt ook wachten na schuiven tijdens het spelen. | ≈ | |
