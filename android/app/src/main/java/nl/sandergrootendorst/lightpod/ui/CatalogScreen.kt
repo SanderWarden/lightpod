@@ -39,10 +39,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -89,6 +92,7 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
     }
 
     var query by mutableStateOf("")
+        private set
     var shows by mutableStateOf<List<Show>>(emptyList())
         private set
     var episodes by mutableStateOf<List<Episode>>(emptyList())
@@ -112,6 +116,9 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
     fun search() {
         val term = query.trim()
         if (term.isEmpty()) return
+        // Zoeken vanaf een podcastpagina brengt je terug naar de resultaten (iOS 5185960).
+        feedTitle = null
+        feedURL = null
         val link = feedLink(term)
         if (link != null) {
             open(link, "Episodes")
@@ -125,12 +132,20 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
         }
     }
 
-    fun clear() {
+    /**
+     * Zoals editQuery in ContentView.swift (sinds iOS 5185960): elke wijziging in het zoekveld stopt
+     * wat er laadt, wist de resultaten en sluit een open podcastpagina. Het zoekveld blijft
+     * daarom ook op een podcastpagina staan.
+     */
+    fun editQuery(text: String) {
+        if (text == query) return
         request?.cancel()
-        query = ""
+        query = text
         shows = emptyList()
         loading = false
         message = null
+        feedTitle = null
+        feedURL = null
     }
 
     fun back() {
@@ -205,79 +220,98 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback, sel
     val feedTitle = state.feedTitle
     val feedURL = state.feedURL
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (feedTitle == null) {
-            item {
-                SearchField(state, onSearch = {
-                    focus.clearFocus()
-                    state.search()
-                })
-            }
+    Column(Modifier.fillMaxSize()) {
+        // Sinds iOS 5185960 staat het zoekveld vast bovenaan, ook op een podcastpagina.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
+            SearchField(state, onSearch = {
+                focus.clearFocus()
+                state.search()
+            })
         }
         if (feedURL != null && feedTitle != null) {
-            item {
-                val title = state.episodes.firstOrNull()?.show ?: feedTitle
-                val following = library.follows.any { it.url == feedURL }
-                PodcastHeader(
-                    title = title.ifEmpty { feedTitle },
-                    following = following,
-                    showsFollow = state.episodes.isNotEmpty() || following,
-                    onBack = state::back,
-                    onFollow = { state.toggleFollow(feedURL, title) },
-                )
-            }
+            // De navigatiebalk van de podcastpagina: Terug links, Follow/Unfollow rechts (zoals de toolbar op iOS).
+            val title = state.episodes.firstOrNull()?.show ?: feedTitle
+            val following = library.follows.any { it.url == feedURL }
+            PodcastBar(
+                following = following,
+                showsFollow = following || state.episodes.isNotEmpty(),
+                onBack = state::back,
+                onFollow = { state.toggleFollow(feedURL, title) },
+            )
         }
-        library.message?.let { item { Text(it.text(), color = Secondary, modifier = Modifier.content()) } }
-        if (state.loading) item { Progress(stringResource(R.string.loading), Modifier.padding(16.dp)) }
-        state.message?.let { item { Text(stringResource(it), color = Secondary, modifier = Modifier.content().padding(16.dp)) } }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (feedTitle != null) {
+                    item {
+                        val title = state.episodes.firstOrNull()?.show ?: feedTitle
+                        Text(
+                            title.ifEmpty { feedTitle },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.content().semantics { heading() },
+                        )
+                    }
+                }
+                library.message?.let { item { Text(it.text(), color = Secondary, modifier = Modifier.content()) } }
+                if (state.loading) item { Progress(stringResource(R.string.loading), Modifier.padding(16.dp)) }
+                state.message?.let { item { Text(stringResource(it), color = Secondary, modifier = Modifier.content().padding(16.dp)) } }
 
-        if (feedTitle != null) {
-            val showName = state.episodes.firstOrNull()?.show ?: feedTitle
-            val downloads = library.downloads(feedURL, showName, state.episodes)
-            if (downloads.isNotEmpty()) {
-                item { EpisodeFilter(state.downloadsOnly, downloads.size) { state.downloadsOnly = it } }
-            }
-            if (state.episodes.isNotEmpty()) {
-                item { SectionTitle(stringResource(R.string.episodes_header)) }
-            }
-            val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
-            items(if (onlyDownloads) downloads else state.episodes) { episode ->
-                Box(Modifier.content()) { EpisodeRow(episode, playback, library, select, podcastDetail = true) }
-            }
-            if (state.moreEpisodes && !state.downloadsOnly && feedURL != null) {
-                item {
-                    Row(Modifier.content()) {
-                        TextButton(
-                            onClick = state::showMore,
-                            enabled = !state.loading,
-                            colors = ButtonDefaults.textButtonColors(contentColor = Mint),
-                        ) { Text(stringResource(R.string.show_more_episodes)) }
+                if (feedTitle != null) {
+                    val showName = state.episodes.firstOrNull()?.show ?: feedTitle
+                    val downloads = library.downloads(feedURL, showName, state.episodes)
+                    if (downloads.isNotEmpty()) {
+                        item { EpisodeFilter(state.downloadsOnly, downloads.size) { state.downloadsOnly = it } }
+                    }
+                    if (state.episodes.isNotEmpty()) {
+                        item { SectionTitle(stringResource(R.string.episodes_header)) }
+                    }
+                    val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
+                    items(if (onlyDownloads) downloads else state.episodes) { episode ->
+                        Box(Modifier.content()) { EpisodeRow(episode, playback, library, select, podcastDetail = true) }
+                    }
+                    if (state.moreEpisodes && !state.downloadsOnly && feedURL != null) {
+                        item {
+                            Row(Modifier.content()) {
+                                TextButton(
+                                    onClick = state::showMore,
+                                    enabled = !state.loading,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = Mint),
+                                ) { Text(stringResource(R.string.show_more_episodes)) }
+                            }
+                        }
+                    }
+                } else if (state.query.isBlank() && state.shows.isEmpty() && !state.loading && state.message == null) {
+                    // Wat je volgt staat er alleen als het zoekveld leeg is (iOS 5185960).
+                    if (library.follows.isNotEmpty()) {
+                        item { SectionTitle(stringResource(R.string.following)) }
+                    }
+                    items(library.follows) { show ->
+                        Column(Modifier.content()) {
+                            ListLink(show.title, bold = true, leading = true) { state.open(show.url, show.title) }
+                            HorizontalDivider()
+                        }
+                    }
+                } else {
+                    items(state.shows) { show ->
+                        Box(Modifier.content()) {
+                            ListLink(show.collectionName, bold = false, leading = false) {
+                                show.feedUrl?.let { state.open(it, show.collectionName) }
+                            }
+                        }
                     }
                 }
             }
-        } else if (state.shows.isEmpty() && !state.loading && state.message == null) {
-            item { SectionTitle(stringResource(R.string.following)) }
-            if (library.follows.isEmpty()) {
-                item { NoPodcastsYet() }
-            }
-            items(library.follows) { show ->
-                Column(Modifier.content()) {
-                    ListLink(show.title, bold = true, leading = true) { state.open(show.url, show.title) }
-                    HorizontalDivider()
-                }
-            }
-        } else {
-            items(state.shows) { show ->
-                Box(Modifier.content()) {
-                    ListLink(show.collectionName, bold = false, leading = false) {
-                        show.feedUrl?.let { state.open(it, show.collectionName) }
-                    }
-                }
+            // Volg je nog niets en is er niets gezocht, dan staat de uitleg midden in de lijst (een overlay op iOS).
+            if (feedTitle == null && library.follows.isEmpty() && state.query.isEmpty() && state.shows.isEmpty() &&
+                !state.loading && state.message == null && library.message == null
+            ) {
+                NoPodcastsYet(Modifier.align(Alignment.Center))
             }
         }
     }
@@ -354,6 +388,7 @@ private fun ListLink(title: String, bold: Boolean, leading: Boolean, onClick: ()
 
 @Composable
 private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
+    val field = remember { FocusRequester() }
     Row(
         modifier = Modifier
             .content()
@@ -392,17 +427,18 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
             }
             BasicTextField(
                 value = state.query,
-                onValueChange = { state.query = it },
+                onValueChange = state::editQuery,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
                 cursorBrush = SolidColor(Mint),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(field),
             )
         }
         if (state.query.isNotEmpty()) {
-            IconButton(onClick = state::clear, modifier = Modifier.size(48.dp)) {
+            // Wissen zet de cursor meteen weer in het zoekveld, zoals op iOS.
+            IconButton(onClick = { state.editQuery(""); field.requestFocus() }, modifier = Modifier.size(48.dp)) {
                 Icon(LightpodIcons.Clear, contentDescription = stringResource(R.string.clear_search), tint = Secondary)
             }
         }
@@ -414,58 +450,54 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
     }
 }
 
+/**
+ * De balk van een podcastpagina: Terug links en Follow/Unfollow rechts. Op iOS staat Follow sinds
+ * 5185960 in de navigatiebalk; Terug is daar de knop van het systeem, hier een eigen knop.
+ */
 @Composable
-private fun PodcastHeader(title: String, following: Boolean, showsFollow: Boolean, onBack: () -> Unit, onFollow: () -> Unit) {
-    // Sinds iOS f9a91c4 zonder groene kaart en met een kleinere titel.
-    Column(
-        modifier = Modifier.content(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.13f))
-                .clickable(role = Role.Button, onClick = onBack)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(LightpodIcons.ChevronLeft, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.back), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        }
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (showsFollow) {
-            Button(
-                onClick = onFollow,
-                colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.Black),
-                modifier = Modifier.heightIn(min = 48.dp),
+private fun PodcastBar(following: Boolean, showsFollow: Boolean, onBack: () -> Unit, onFollow: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.TopCenter) {
+        Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.13f))
+                    .clickable(role = Role.Button, onClick = onBack)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (following) LightpodIcons.Check else LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(if (following) R.string.unfollow else R.string.follow), fontWeight = FontWeight.SemiBold)
+                Icon(LightpodIcons.ChevronLeft, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.back), color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.weight(1f))
+            if (showsFollow) {
+                Button(
+                    onClick = onFollow,
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.Black),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(if (following) LightpodIcons.Check else LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(if (following) R.string.unfollow else R.string.follow), fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
 }
 
+// Sinds iOS 5185960 zonder kaart en met een mintgroene antenne, midden in de lijst.
 @Composable
-private fun NoPodcastsYet() {
+private fun NoPodcastsYet(modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier
-            .content()
-            .background(Teal.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
-            .padding(24.dp),
+        modifier = modifier
+            .widthIn(max = 350.dp)
+            .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(LightpodIcons.Antenna, contentDescription = null, tint = Teal, modifier = Modifier.size(36.dp))
+        Icon(LightpodIcons.Antenna, contentDescription = null, tint = Mint, modifier = Modifier.size(36.dp))
         Text(
             stringResource(R.string.no_podcasts_followed),
             style = MaterialTheme.typography.titleLarge,
@@ -476,7 +508,6 @@ private fun NoPodcastsYet() {
             stringResource(R.string.no_podcasts_followed_hint),
             color = Secondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 350.dp),
         )
     }
 }

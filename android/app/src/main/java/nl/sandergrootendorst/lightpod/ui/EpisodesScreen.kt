@@ -1,5 +1,6 @@
 package nl.sandergrootendorst.lightpod.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,7 +20,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +94,11 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
         }
     }
 
+    // Sinds iOS 5185960: volg je niets, dan staat er een grote uitnodiging in plaats van de lijst.
+    // Zijn er ook geen downloads, dan staat die midden op het scherm.
+    val invitation = library.isLoaded && library.follows.isEmpty()
+    val centered = invitation && library.saved.isEmpty()
+
     PullToRefreshBox(
         isRefreshing = library.refreshing,
         onRefresh = { if (showsRecent && !library.refreshing) library.toggleRefresh() },
@@ -100,74 +108,59 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, if (centered) Alignment.CenterVertically else Alignment.Top),
         ) {
-            item {
-                Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.recent_episodes),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
-                    IconButton(
-                        onClick = { library.toggleRefresh() },
-                        enabled = library.refreshing || library.follows.isNotEmpty(),
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = secondary(0.12f),
-                            contentColor = MaterialTheme.colorScheme.onBackground,
-                            disabledContainerColor = secondary(0.06f),
-                        ),
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh, contentDescription = label)
-                    }
-                }
-            }
-            if (library.refreshing) {
-                item { Progress(stringResource(R.string.checking_for_new_episodes)) }
-            }
-            if (!library.isLoaded) {
-                item { Progress(stringResource(R.string.loading_library)) }
-            } else if (library.follows.isEmpty()) {
-                item {
-                    Text(stringResource(R.string.not_following_yet), color = Secondary, modifier = Modifier.content())
-                }
-                item {
-                    Row(Modifier.content()) {
-                        FilledTonalButton(
-                            onClick = onAddPodcasts,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = secondary(0.15f),
-                                contentColor = Mint,
-                            ),
-                        ) {
-                            Icon(LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.add_podcasts))
-                        }
-                    }
-                }
+            if (invitation) {
+                item { AddPodcastsInvitation(onAddPodcasts) }
             } else {
-                items(recent.rows) { episode ->
-                    Column(Modifier.content()) {
-                        EpisodeRow(episode, playback, library, select = playback::select)
-                        HorizontalDivider(Modifier.padding(top = 8.dp))
-                    }
-                }
-                if (recent.more) {
-                    item {
-                        Row(Modifier.content()) {
-                            TextButton(
-                                onClick = { recent.pages += 1 },
-                                enabled = recent.pages <= (recent.rows.size + 49) / 50,
-                                colors = ButtonDefaults.textButtonColors(contentColor = Mint),
-                            ) { Text(stringResource(R.string.show_more_episodes)) }
+                item {
+                    Row(Modifier.content(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.recent_episodes),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val label = stringResource(if (library.refreshing) R.string.stop_refreshing else R.string.check_for_new_episodes)
+                        IconButton(
+                            onClick = { library.toggleRefresh() },
+                            enabled = library.refreshing || library.follows.isNotEmpty(),
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = secondary(0.12f),
+                                contentColor = MaterialTheme.colorScheme.onBackground,
+                                disabledContainerColor = secondary(0.06f),
+                            ),
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(if (library.refreshing) LightpodIcons.Stop else LightpodIcons.Refresh, contentDescription = label)
                         }
                     }
-                } else if (recent.rows.isEmpty()) {
-                    item { Text(stringResource(R.string.recent_empty), color = Secondary, modifier = Modifier.content()) }
+                }
+                if (library.refreshing) {
+                    item { Progress(stringResource(R.string.checking_for_new_episodes)) }
+                }
+                if (!library.isLoaded) {
+                    item { Progress(stringResource(R.string.loading_library)) }
+                } else {
+                    items(recent.rows) { episode ->
+                        Column(Modifier.content()) {
+                            EpisodeRow(episode, playback, library, select = playback::select)
+                            HorizontalDivider(Modifier.padding(top = 8.dp))
+                        }
+                    }
+                    if (recent.more) {
+                        item {
+                            Row(Modifier.content()) {
+                                TextButton(
+                                    onClick = { recent.pages += 1 },
+                                    enabled = recent.pages <= (recent.rows.size + 49) / 50,
+                                    colors = ButtonDefaults.textButtonColors(contentColor = Mint),
+                                ) { Text(stringResource(R.string.show_more_episodes)) }
+                            }
+                        }
+                    } else if (recent.rows.isEmpty()) {
+                        item { Text(stringResource(R.string.recent_empty), color = Secondary, modifier = Modifier.content()) }
+                    }
                 }
             }
             // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
@@ -190,6 +183,48 @@ fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Un
             playback.message?.let { message ->
                 item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
             }
+        }
+    }
+}
+
+/**
+ * Tegenhanger van addPodcastsInvitation in ContentView.swift (sinds iOS 5185960): een grote,
+ * tikbare uitnodiging met een vage antenne erachter. Tikken opent het tabblad Podcasts.
+ */
+@Composable
+private fun AddPodcastsInvitation(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .content()
+            .heightIn(min = 180.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            LightpodIcons.Antenna,
+            contentDescription = null,
+            tint = Mint.copy(alpha = 0.13f),
+            modifier = Modifier.size(134.dp),
+        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(LightpodIcons.Add, contentDescription = null, tint = Mint, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(R.string.add_podcasts),
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Mint,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Text(
+                stringResource(R.string.not_following_yet),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Secondary,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
