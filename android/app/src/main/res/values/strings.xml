@@ -9,6 +9,11 @@
     <!-- Episodes -->
     <string name="check_for_new_episodes">Check for new episodes</string>
     <string name="stop_refreshing">Stop refreshing</string>
+    <!-- Sinds iOS b29ff40 staat in de kop tekst in plaats van het pictogram: "Pull to refresh", of "Cancel" tijdens verversen. -->
+    <string name="pull_to_refresh">Pull to refresh</string>
+    <string name="cancel">Cancel</string>
+    <!-- Sinds iOS b29ff40: in de kop van Episodes, toont alleen de downloads. -->
+    <string name="downloads_count">Downloads (%1$d)</string>
     <string name="not_following_yet">You’re not following any podcasts yet.</string>
     <string name="add_podcasts">Add podcasts</string>
     <string name="show_more_episodes">Show More Episodes</string>
@@ -24,6 +29,17 @@
     <string name="playback_position">Playback position</string>
     <string name="couldnt_play_episode">Couldn’t play episode</string>
     <string name="retry">Retry</string>
+    <!-- Retry na een download die niet speelt (sinds iOS b29ff40). -->
+    <string name="download_again">Download again</string>
+    <string name="stream_episode">Stream episode</string>
+    <!-- "Play next" en wat er daarna speelt (sinds iOS b29ff40). -->
+    <string name="play_next">Play next</string>
+    <string name="up_next">Up next: %1$s</string>
+    <string name="cancel_play_next">Cancel play next</string>
+    <string name="stops_after_this_episode">Stops after this episode</string>
+    <!-- De bewaarde plek in de lijsten, in plaats van de datum (sinds iOS b29ff40). -->
+    <string name="resume">Resume</string>
+    <string name="resume_minutes_in">Resume · %1$d min in</string>
     <string name="try_again">Try again</string>
     <string name="open_player">Open player</string>
     <string name="close_player">Close player</string>
@@ -51,6 +67,8 @@
     <!-- Downloads -->
     <string name="downloads">Downloads</string>
     <string name="download_episode">Download episode</string>
+    <!-- Na een mislukte download (sinds iOS b29ff40). -->
+    <string name="retry_download">Retry download</string>
     <string name="downloaded">Downloaded</string>
     <string name="remove_download">Remove download</string>
     <string name="remove_from_recent">Remove from recent episodes</string>
@@ -75,10 +93,11 @@
     <string name="download_not_removed">Couldn’t remove the download.</string>
     <string name="download_cleanup_failed">Couldn’t clean up a missing download.</string>
     <string name="playlist_not_saved">Couldn’t save your playlist.</string>
-    <string name="playlist_order_not_saved">Couldn’t save your playlist order.</string>
+    <string name="playlist_not_reloaded">Couldn’t reload your playlist.</string>
     <string name="history_not_saved">Couldn’t save your listening history.</string>
     <string name="position_not_restored">Couldn’t restore your listening position.</string>
     <string name="play_failed">Couldn’t play this episode. Check your connection and try again.</string>
+    <string name="downloaded_file_failed">Couldn’t play the downloaded file.</string>
     <string name="next_episode_failed">Couldn’t load the next episode.</string>
     <string name="queue_not_saved">Couldn’t save your listening queue.</string>
 
@@ -92,8 +111,9 @@
     <string name="back">Back</string>
     <string name="follow">Follow</string>
     <string name="unfollow">Unfollow</string>
+    <!-- Sinds iOS b29ff40 staat er "Gevolgd" (Nederlands, letterlijk zoals op iOS) op de knop van een gevolgde podcast. -->
+    <string name="followed">Gevolgd</string>
     <string name="loading">Loading…</string>
-    <string name="episodes_header">Episodes</string>
     <string name="no_podcasts_followed">No podcasts followed yet</string>
     <string name="no_podcasts_followed_hint">Search for a podcast and choose Follow to see its latest episodes.</string>
     <string name="no_podcasts_found">No podcasts found.</string>

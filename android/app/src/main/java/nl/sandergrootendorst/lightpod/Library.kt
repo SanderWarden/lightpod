@@ -30,12 +30,28 @@ import java.util.UUID
 // downloads en hoesjes.
 
 /**
+ * Kijkt of een opgehaald bestand audio is die af te spelen valt (Downloads.validate op iOS, sinds b29ff40).
+ * Op de telefoon Androids MediaExtractor (AndroidAudioCheck.kt); in de tests zonder controle of een nep.
+ */
+fun interface AudioCheck {
+    fun isPlayableAudio(file: File): Boolean
+}
+
+/**
  * Waar downloads staan (Downloads.location op iOS): in [directory] (de map Podcasts in de opslag van
  * de app), met als naam de SHA-256 van de audiolink plus de extensie uit de link, of mp3.
  * [temporary] is de plek voor halve downloads en voor het verwijderen (URL.temporaryDirectory op iOS).
  */
-class Downloads(val directory: File, private val temporary: File) {
+class Downloads(val directory: File, private val temporary: File, private val audioCheck: AudioCheck? = null) {
     fun location(url: String): File = File(directory, name(url))
+
+    /**
+     * Sinds iOS b29ff40: een download telt alleen als het audio is die af te spelen valt, en niet bijvoorbeeld
+     * een foutpagina van de server. Anders geeft hij een fout, en blijft het oude bestand (als dat er is) staan.
+     */
+    fun validate(part: File) {
+        if (audioCheck?.isPlayableAudio(part) == false) throw java.io.IOException("not playable audio")
+    }
 
     /** Haalt de audio op in een tijdelijk bestand. Lukt het niet, dan blijft er niets staan. */
     suspend fun fetch(url: String): File {
@@ -156,9 +172,11 @@ class Library(
         loadError = null
         try {
             val restored: Pair<List<Episode>, List<Episode>>
+            val pick: EpisodeArchive.NextPick?
             try {
                 follows = withContext(io) { archive.start() }
                 restored = withContext(io) { archive.restoreCollections() }
+                pick = withContext(io) { archive.nextPick() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -168,6 +186,7 @@ class Library(
             // Sinds iOS f81db92 staat de playlist er al voordat de downloads op het toestel nagekeken zijn.
             playlist = restored.second
             playlistIDs = restored.second.mapTo(HashSet()) { it.id }
+            nextPick = pick
             collectionsReady = true
             val available = withContext(io) { availableDownloads(restored.first) }
             // Ontbrekende bestanden (bijvoorbeeld na het wissen van de opslag) uit de lijst halen. Lukt dat
@@ -242,19 +261,26 @@ class Library(
     /** Voor de prullenbak, en helemaal doorvegen in een lijst met downloads (sinds iOS a2cdfa2). */
     fun startRemove(episode: Episode): Job = scope.launch { remove(episode) }
 
+    /** Afleveringen waarvan de laatste download mislukte: de knop heet dan "Retry download" (sinds iOS b29ff40). */
+    var failedDownloads by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     /**
      * Zoals Library.download op iOS: alleen bij antwoord 200, eerst naar een tijdelijk bestand, dan
      * in de lijst downloads. Lukt het opslaan in de database niet, dan gaat het bestand weer weg.
+     * Sinds iOS b29ff40 moet het bestand af te spelen audio zijn, en kan [replacing] een bestaande download
+     * vervangen ("Download again" na een download die niet speelt). Geeft true als het lukte.
      */
-    suspend fun download(episode: Episode, now: Long = System.currentTimeMillis()) {
+    suspend fun download(episode: Episode, replacing: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         // Pas als de bibliotheek geladen is (sinds iOS f81db92): anders weet hij niet wat er al staat.
-        if (!isLoaded || episode.id in savedIDs || episode.id in busy) return
+        if (!isLoaded || (!replacing && episode.id in savedIDs) || episode.id in busy) return false
         busy = busy + episode.id
         try {
             val item = episode.copy(firstSeen = episode.firstSeen ?: now)
             withContext(io) {
                 val part = downloads.fetch(episode.url)
                 try {
+                    downloads.validate(part)
                     // Sinds iOS f81db92: eerst in de lijst, dan het bestand op zijn plek. Stopt de app daartussen,
                     // dan haalt het laden bij de volgende start de regel zonder bestand weer weg; er blijft
                     // nooit een bestand achter dat niet in de lijst staat.
@@ -269,14 +295,21 @@ class Library(
                     part.delete()
                 }
             }
-            savedIDs = savedIDs + episode.id
-            saved = listOf(item) + saved
-            indexDownload(item)
-            downloadsVersion += 1
+            // Bij vervangen staat hij al in de lijst.
+            if (episode.id !in savedIDs) {
+                savedIDs = savedIDs + episode.id
+                saved = listOf(item) + saved
+                indexDownload(item)
+                downloadsVersion += 1
+            }
+            failedDownloads = failedDownloads - episode.id
+            return true
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
+            failedDownloads = failedDownloads + episode.id
             message = Message.DownloadFailed(episode.title)
+            return false
         } finally {
             busy = busy - episode.id
         }
@@ -366,7 +399,127 @@ class Library(
         return load.await()
     }
 
-    private val changingPlaylist = HashSet<String>()
+    /**
+     * De aflevering die met "Play next" als volgende staat (nextPick op iOS, sinds b29ff40). Hij staat ook in de
+     * playlist, direct na wat er speelt; [EpisodeArchive.NextPick.originalIndex] is waar hij eerst stond.
+     */
+    var nextPick by mutableStateOf<EpisodeArchive.NextPick?>(null)
+        private set
+
+    /**
+     * Wordt aangeroepen vlak voordat een aflevering uit de playlist gaat, met de aflevering die erna kwam
+     * (willRemovePlaylistItem op iOS): zo weet Playback welke de volgende is als wat speelt eruit gaat.
+     */
+    var willRemovePlaylistItem: ((removed: String, next: String?) -> Unit)? = null
+
+    private var orderWrite: Job? = null
+    private var orderRevision = 0
+    private var queueNeedsReload = false
+
+    /**
+     * Zet de playlist (applyQueue op iOS, sinds b29ff40): de nieuwe toestand staat meteen in beeld, en wordt daarna
+     * in één keer bewaard, steeds na de vorige keer. Lukt bewaren niet, dan "Couldn’t save your playlist.", en
+     * daarna weer de playlist en "Play next" zoals ze bewaard zijn (als er intussen niets nieuws kwam). Tot dat
+     * gelukt is, wordt er niets meer bewaard. Lukt ook dat niet, dan "Couldn’t reload your playlist.".
+     */
+    private fun applyQueue(order: List<Episode>, pick: EpisodeArchive.NextPick?, adding: Episode? = null, removing: String? = null): Job {
+        playlist = order
+        playlistIDs = order.mapTo(HashSet()) { it.id }
+        nextPick = pick
+        orderRevision += 1
+        val revision = orderRevision
+        val previous = orderWrite
+        val ids = order.map { it.id }
+        val task = scope.launch {
+            previous?.join()
+            if (!queueNeedsReload) {
+                try {
+                    withContext(io) { archive.saveQueue(ids, pick, adding, removing) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    queueNeedsReload = true
+                    message = Message.PlaylistNotSaved
+                }
+            }
+            if (queueNeedsReload && revision == orderRevision) {
+                try {
+                    val stored = withContext(io) { archive.restoreCollections().second }
+                    val storedPick = withContext(io) { archive.nextPick() }
+                    if (revision != orderRevision) return@launch
+                    playlist = stored
+                    playlistIDs = stored.mapTo(HashSet()) { it.id }
+                    nextPick = storedPick
+                    queueNeedsReload = false
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    message = Message.PlaylistNotReloaded
+                }
+            }
+            if (revision == orderRevision) orderWrite = null
+        }
+        orderWrite = task
+        return task
+    }
+
+    /** Wacht tot de playlist bewaard is (flushQueueWrites op iOS; voor de tests). */
+    internal suspend fun flushQueueWrites() {
+        orderWrite?.join()
+    }
+
+    /**
+     * Na slepen in Edit (sinds iOS 3704d72): de nieuwe volgorde staat meteen in beeld en wordt daarna bewaard.
+     * Sinds iOS b29ff40: stond er een "Play next", dan wordt dat de aflevering die nu direct na [current]
+     * (wat er uit de playlist speelt) staat, of de eerste.
+     */
+    fun reorderPlaylist(ordered: List<Episode>, current: String? = null) {
+        if (ordered == playlist) return
+        val index = current?.let { id -> ordered.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+        val next = ordered.drop(index?.plus(1) ?: 0).firstOrNull()
+        val pick = if (nextPick != null && next != null) EpisodeArchive.NextPick(next.id, null) else null
+        applyQueue(ordered, pick)
+    }
+
+    /**
+     * "Play next" (prioritize op iOS, sinds b29ff40): zet de aflevering direct na [current] (wat er uit de
+     * playlist speelt), of vooraan, en onthoudt waar hij stond. Stond hij nog niet in de playlist, dan komt
+     * hij erin; na "Cancel play next" gaat hij dan achteraan. Een eerdere "Play next" gaat terug naar zijn plek.
+     */
+    suspend fun prioritize(chosen: Episode, current: String?) {
+        if (!collectionsReady || nextPick?.id == chosen.id) return
+        val order = normalQueue().toMutableList()
+        val original = order.indexOfFirst { it.id == chosen.id }.takeIf { it >= 0 }
+        if (original != null) order.removeAt(original)
+        val index = current?.let { id -> order.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+        order.add(index?.plus(1) ?: 0, chosen)
+        val adding = if (chosen.id in playlistIDs) null else chosen
+        applyQueue(order, EpisodeArchive.NextPick(chosen.id, original ?: (order.size - 1)), adding = adding).join()
+    }
+
+    /** De playlist met de "Play next" terug op zijn eerdere plek (normalQueue op iOS). */
+    private fun normalQueue(): List<Episode> {
+        val order = playlist.toMutableList()
+        val pick = nextPick
+        val original = pick?.originalIndex
+        if (pick != null && original != null) {
+            val index = order.indexOfFirst { it.id == pick.id }
+            if (index >= 0) {
+                val item = order.removeAt(index)
+                order.add(original.coerceIn(0, order.size), item)
+            }
+        }
+        return order
+    }
+
+    /**
+     * Haalt de "Play next" weg (clearPick op iOS). Met [restoreOrder] ("Cancel play next") gaat de aflevering terug
+     * naar zijn eerdere plek; zonder (hij gaat nu spelen) blijft hij staan.
+     */
+    fun clearPick(restoreOrder: Boolean) {
+        if (nextPick == null) return
+        applyQueue(if (restoreOrder) normalQueue() else playlist, null)
+    }
 
     /**
      * Voor de knop + / ✓ / – (Task { await library.togglePlaylist(…) } op iOS). Het opslaan loopt
@@ -376,80 +529,33 @@ class Library(
         scope.launch { togglePlaylist(episode) }
     }
 
-    /** De knop + / ✓ / –: zet de aflevering achteraan in de playlist, of haalt hem eruit. */
+    /** De knop + / ✓ / –: zet de aflevering achteraan in de playlist, of haalt hem eruit. Pas als de playlist gelezen is. */
     suspend fun togglePlaylist(episode: Episode) {
-        if (!changingPlaylist.add(episode.id)) return
-        try {
-            if (episode.id in playlistIDs) {
-                withContext(io) { archive.removeItem(episode.id, EpisodeArchive.Collection.Playlist) }
-                playlistIDs = playlistIDs - episode.id
-                playlist = playlist.filter { it.id != episode.id }
-            } else {
-                withContext(io) { archive.insertItem(episode, EpisodeArchive.Collection.Playlist) }
-                playlistIDs = playlistIDs + episode.id
-                playlist = playlist + episode
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            message = Message.PlaylistNotSaved
-        } finally {
-            changingPlaylist.remove(episode.id)
-        }
-    }
-
-    private var orderWrite: Job? = null
-    private var orderRevision = 0
-
-    /**
-     * Na slepen in Edit (sinds iOS 3704d72): de nieuwe volgorde staat meteen in beeld, en wordt daarna
-     * opgeslagen, steeds na de vorige keer. Lukt opslaan niet, dan een melding, en als er intussen niet
-     * opnieuw gesleept is, weer de opgeslagen volgorde.
-     */
-    fun reorderPlaylist(ordered: List<Episode>) {
-        val ids = ordered.map { it.id }
-        if (ids == playlist.map { it.id }) return
-        playlist = ordered
-        orderRevision += 1
-        val revision = orderRevision
-        val previous = orderWrite
-        orderWrite = scope.launch {
-            previous?.join()
-            try {
-                withContext(io) { archive.orderPlaylist(ids) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                message = Message.PlaylistOrderNotSaved
-                if (revision == orderRevision) {
-                    val stored = try {
-                        withContext(io) { archive.playlistOrder() }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (stored != null && revision == orderRevision) {
-                        val ranks = stored.withIndex().associate { (rank, id) -> id to rank }
-                        playlist = playlist.sortedBy { ranks[it.id] ?: Int.MAX_VALUE }
-                    }
-                }
-            }
-            if (revision == orderRevision) orderWrite = null
-        }
-    }
-
-    /** Wacht tot de laatste volgorde is opgeslagen (voor de tests). */
-    internal suspend fun awaitPlaylistOrder() {
-        orderWrite?.join()
+        if (!collectionsReady) return
+        if (episode.id in playlistIDs) removeFromPlaylist(episode)
+        else applyQueue(playlist + episode, nextPick, adding = episode).join()
     }
 
     /** Vegen in de playlist: "Remove from playlist" (sinds iOS 3704d72). */
     fun startRemoveFromPlaylist(episode: Episode): Job = scope.launch { removeFromPlaylist(episode) }
 
+    /**
+     * Haalt een aflevering uit de playlist (sinds iOS b29ff40 ook na afloop). Was het de "Play next", dan vervalt
+     * die; stond hij vóór de eerdere plek van de "Play next", dan schuift die plek één op.
+     */
     suspend fun removeFromPlaylist(episode: Episode) {
-        if (episode.id !in playlistIDs) return
-        togglePlaylist(episode)
+        val index = playlist.indexOfFirst { it.id == episode.id }
+        if (index < 0) return
+        willRemovePlaylistItem?.invoke(episode.id, playlist.getOrNull(index + 1)?.id)
+        val order = playlist.toMutableList().apply { removeAt(index) }
+        var pick = if (nextPick?.id == episode.id) null else nextPick
+        val kept = pick
+        val original = kept?.originalIndex
+        if (kept != null && original != null) {
+            val removed = normalQueue().indexOfFirst { it.id == episode.id }
+            if (removed in 0 until original) pick = EpisodeArchive.NextPick(kept.id, original - 1)
+        }
+        applyQueue(order, pick, removing = episode.id).join()
     }
 
     suspend fun toggle(url: String, title: String, episodes: List<Episode>, validators: FeedValidators = FeedValidators()) {

@@ -91,7 +91,8 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
         working = null
         base = null
         // Is de playlist intussen veranderd, dan telt het slepen niet (sinds iOS a2cdfa2, zoals onMove daar).
-        if (list != null && start == library.playlist.map { it.id }) library.reorderPlaylist(list)
+        // Sinds iOS b29ff40 met wat er uit de playlist speelt: een "Play next" wordt dan de aflevering die erna staat.
+        if (list != null && start == library.playlist.map { it.id }) library.reorderPlaylist(list, playback.playlistAnchor)
         val from = dragDelta
         dragDelta = 0f
         settling = id
@@ -130,7 +131,7 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
         val from = list.indexOfFirst { it.id == id }
         val to = from + by
         if (from < 0 || to !in list.indices) return
-        library.reorderPlaylist(list.toMutableList().apply { add(to, removeAt(from)) })
+        library.reorderPlaylist(list.toMutableList().apply { add(to, removeAt(from)) }, playback.playlistAnchor)
     }
 
     LazyColumn(

@@ -3,7 +3,9 @@ package nl.sandergrootendorst.lightpod.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -75,6 +80,11 @@ import kotlin.math.roundToInt
 // - helemaal doorvegen voert meteen de buitenste knop uit, zonder Undo: in de playlist eruit halen
 //   (iOS 3704d72), en sinds iOS a2cdfa2 ook Dismiss in Recent Episodes en Remove in een lijst met downloads.
 // TalkBack biedt dezelfde knoppen als acties op de regel aan, en in Edit "Move up" en "Move down".
+// Sinds iOS b29ff40:
+// - ingedrukt houden toont "Play next" (het contextmenu op iOS), niet bij wat er nu speelt;
+// - een aflevering met een bewaarde plek toont "Resume · N min in" (of "Resume" binnen de eerste minuut) in
+//   plaats van de datum; wat speelt toont nog steeds de resterende minuten, maar alleen zolang hij speelt;
+// - na een mislukte download heet de knop "Retry download".
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
@@ -99,6 +109,7 @@ private const val FULL_SWIPE = 0.6f
 /** In Edit op de playlist: de greep (met de sleepgebaren) en de acties voor TalkBack. */
 class ReorderControls(val handle: Modifier, val moveUp: (() -> Unit)?, val moveDown: (() -> Unit)?)
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EpisodeRow(
     episode: Episode,
@@ -117,6 +128,11 @@ fun EpisodeRow(
     val added = episode.id in library.playlistIDs
     val saved = episode.id in library.savedIDs
     val busy = episode.id in library.busy
+    val failed = episode.id in library.failedDownloads
+
+    // De bewaarde plek opzoeken zodra de regel in beeld komt (onAppear op iOS).
+    LaunchedEffect(episode.id) { playback.requestPosition(episode.id) }
+    var menuOpen by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -133,7 +149,13 @@ fun EpisodeRow(
 
     val playlistLabel = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
     val removeFromPlaylistLabel = stringResource(R.string.remove_from_playlist)
-    val downloadLabel = stringResource(if (saved) R.string.remove_download else R.string.download_episode)
+    val downloadLabel = stringResource(
+        when {
+            saved -> R.string.remove_download
+            failed -> R.string.retry_download
+            else -> R.string.download_episode
+        }
+    )
     val recentLabel = stringResource(R.string.remove_from_recent)
     val moveUpLabel = stringResource(R.string.move_up)
     val moveDownLabel = stringResource(R.string.move_down)
@@ -196,7 +218,7 @@ fun EpisodeRow(
             } else {
                 // Pas als de bibliotheek geladen is (sinds iOS f81db92).
                 SwipeAction(
-                    stringResource(R.string.download),
+                    stringResource(if (failed) R.string.retry_download else R.string.download),
                     LightpodIcons.DownloadLine,
                     Mint,
                     Color.Black,
@@ -273,9 +295,14 @@ fun EpisodeRow(
                             )
                         }
                     }
-                    .clickable(
+                    .combinedClickable(
                         role = Role.Button,
                         onClickLabel = stringResource(if (isActive) R.string.pauses_episode else R.string.plays_episode),
+                        // Ingedrukt houden: "Play next", niet bij wat er nu speelt (sinds iOS b29ff40).
+                        onLongClickLabel = if (!isCurrent) stringResource(R.string.play_next) else null,
+                        onLongClick = if (!isCurrent) {
+                            { if (offset.value == 0f) menuOpen = true else close() }
+                        } else null,
                     ) {
                         when {
                             offset.value != 0f -> close()
@@ -288,8 +315,21 @@ fun EpisodeRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Het hoesje van de podcast, 56 punten (sinds iOS 939ce3c, build 18).
-                CoverThumbnail(library, episode.coverFile, episode.coverURL, size = 56.dp)
+                // Het hoesje van de podcast, 56 punten (sinds iOS 939ce3c, build 18). Het menu van ingedrukt houden
+                // hangt eraan vast.
+                Box {
+                    CoverThumbnail(library, episode.coverFile, episode.coverURL, size = 56.dp)
+                    DropdownMenu(expanded = menuOpen && !isCurrent, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.play_next)) },
+                            trailingIcon = { Icon(LightpodIcons.ListAdd, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                playback.startPlayNext(episode)
+                            },
+                        )
+                    }
+                }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     // Hooguit twee regels, met puntjes als de titel langer is (zoals iOS sinds c73fe4c).
                     Text(
@@ -306,8 +346,16 @@ fun EpisodeRow(
                         val parts = mutableListOf<String>()
                         if (!podcastDetail) parts += episode.show
                         val remaining = playback.remainingMinutes
-                        if (isCurrent && remaining != null) parts += stringResource(R.string.minutes_remaining, remaining)
-                        else episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+                        val position = playback.resumePositions[episode.id] ?: 0L
+                        when {
+                            isActive && remaining != null -> parts += stringResource(R.string.minutes_remaining, remaining)
+                            // Sinds iOS b29ff40: de bewaarde plek, in hele minuten naar beneden.
+                            position > 0 -> {
+                                val minutes = (position / 60_000).toInt()
+                                parts += if (minutes == 0) stringResource(R.string.resume) else stringResource(R.string.resume_minutes_in, minutes)
+                            }
+                            else -> episode.published?.let { parts += if (podcastDetail) episodeDate(it) else shortEpisodeDate(it) }
+                        }
                         Text(
                             parts.joinToString(" · "),
                             fontSize = 12.sp,

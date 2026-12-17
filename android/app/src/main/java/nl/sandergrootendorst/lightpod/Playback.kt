@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -292,8 +293,15 @@ class Playback(
      * De lijst waaruit je koos (source op iOS, sinds 50d7d2f; daarvoor nextEpisode, sinds b6ced42):
      * na afloop gaat het afspelen in die lijst door. Zonder lijst stopt het na deze aflevering.
      */
-    private var source: PlaybackSource? = null
+    var source by mutableStateOf<PlaybackSource?>(null)
+        private set
     private var library: Library? = null
+
+    /**
+     * Ging wat er uit de playlist speelt (of de aflevering die daarna kwam) eruit, dan de aflevering die erna
+     * kwam (nextAfterRemoval op iOS, sinds b29ff40): die is dan de volgende.
+     */
+    private var nextAfterRemoval: String? = null
 
     /** De afleveringen van een niet-gevolgde podcast, als je daaruit koos. */
     private var preview: List<Episode> = emptyList()
@@ -323,6 +331,31 @@ class Playback(
      */
     val continuesAfterEnd: Boolean get() = active && sleepTimer != SleepTimer.EpisodeEnd && source != null
 
+    /**
+     * Bekende plekken per aflevering in milliseconden, voor "Resume · N min in" in de lijsten (resumePositions op
+     * iOS, sinds b29ff40). Hooguit 512; de oudste valt eraf, behalve wat er nu speelt. 0 betekent: bekeken, geen plek.
+     */
+    var resumePositions by mutableStateOf<Map<String, Long>>(emptyMap())
+        private set
+    private val positionOrder = ArrayDeque<String>()
+
+    private fun cachePosition(ms: Long, id: String) {
+        if (id !in resumePositions) {
+            var dropped: String? = null
+            if (positionOrder.size >= 512) {
+                if (positionOrder.first() == episode?.id) positionOrder.addLast(positionOrder.removeFirst())
+                dropped = positionOrder.removeFirst()
+            }
+            positionOrder.addLast(id)
+            resumePositions = (if (dropped != null) resumePositions - dropped else resumePositions) + (id to ms)
+        } else if (resumePositions[id] != ms) {
+            resumePositions = resumePositions + (id to ms)
+        }
+    }
+
+    private val pendingPositions = LinkedHashSet<String>()
+    private var positionRead: Job? = null
+
     init {
         episode = settings.episode?.let {
             try {
@@ -349,6 +382,116 @@ class Playback(
     /** De bibliotheek, voor de playlist en de downloads als lijst om in door te gaan (attach op iOS). */
     fun attach(library: Library) {
         this.library = library
+        library.willRemovePlaylistItem = { removed, next ->
+            if (source == PlaybackSource.Playlist && (episode?.id == removed || nextAfterRemoval == removed)) nextAfterRemoval = next
+        }
+    }
+
+    /**
+     * Een regel komt in beeld (requestPosition op iOS): zijn bewaarde plek wordt opgezocht, samen met die van
+     * andere regels die tegelijk verschijnen, hooguit 100 per keer.
+     */
+    fun requestPosition(id: String) {
+        if (id in resumePositions) return
+        pendingPositions.add(id)
+        if (positionRead != null) return
+        positionRead = scope.launch {
+            try {
+                yield()
+                while (pendingPositions.isNotEmpty()) {
+                    val ids = pendingPositions.take(100)
+                    pendingPositions.removeAll(ids.toSet())
+                    val positions = try {
+                        withContext(io) { archive.resumePositions(ids) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    for (item in ids) {
+                        if (item !in resumePositions) cachePosition(((positions[item] ?: 0.0) * 1000).toLong(), item)
+                    }
+                }
+            } finally {
+                positionRead = null
+            }
+        }
+    }
+
+    /** Wacht tot de opgevraagde plekken gelezen zijn (voor de tests). */
+    internal suspend fun awaitPositions() {
+        positionRead?.join()
+    }
+
+    /** Het afspelen van een download mislukte (localFileFailed op iOS, sinds b29ff40): Retry biedt dan twee keuzes. */
+    var localFileFailed by mutableStateOf(false)
+        private set
+
+    /** Deze aflevering streamen, ook al staat de download op het toestel ("Stream episode"). */
+    private var streamInstead = false
+
+    /** Het geladen bestand stond op het toestel (een download). */
+    private var loadedFromFile = false
+
+    /** Retry na een download die niet speelt: "Stream episode" speelt de aflevering van internet. */
+    fun streamEpisode() {
+        streamInstead = true
+        play()
+    }
+
+    /** Retry na een download die niet speelt: "Download again". Loopt door als het afspeelblad dichtgaat. */
+    fun startDownloadAgain(): Job = scope.launch { downloadAgain() }
+
+    /**
+     * Haalt de download opnieuw op en vervangt het bestand (downloadAgain op iOS). Lukt dat, en is er intussen
+     * niets anders gekozen of gestart, dan speelt hij meteen.
+     */
+    suspend fun downloadAgain() {
+        val episode = episode ?: return
+        val library = library ?: return
+        val current = selection
+        if (library.download(episode, replacing = true) && selection == current && localFileFailed && !active) {
+            streamInstead = false
+            play()
+        }
+    }
+
+    /** De aflevering die met "Play next" als volgende staat (queuedNextID op iOS). */
+    val queuedNextID: String? get() = library?.nextPick?.id
+
+    /** Wat er uit de playlist speelt; "Play next" komt daarna (playlistAnchor op iOS). */
+    val playlistAnchor: String? get() = if (source == PlaybackSource.Playlist) episode?.id else null
+
+    /** "Play next" bij een aflevering (sinds iOS b29ff40). Niet bij wat er nu speelt. */
+    suspend fun playNext(chosen: Episode) {
+        if (chosen.id == episode?.id) return
+        library?.prioritize(chosen, playlistAnchor)
+    }
+
+    /** "Play next" vanuit een lijst; het bewaren loopt door als de regel verdwijnt. */
+    fun startPlayNext(chosen: Episode): Job = scope.launch { playNext(chosen) }
+
+    private val queuedNext: Episode?
+        get() {
+            val id = queuedNextID ?: return null
+            return library?.playlist?.firstOrNull { it.id == id }
+        }
+
+    /**
+     * Wat er na deze aflevering speelt, voor "Up next" in het afspeelblad (upcomingEpisode op iOS): de "Play next",
+     * anders de volgende uit de lijst waaruit je koos. Lukt het opzoeken niet, dan null.
+     */
+    suspend fun upcomingEpisode(): Episode? {
+        queuedNext?.let { return it }
+        val episode = episode ?: return null
+        val source = source ?: return null
+        return try {
+            nextAfter(episode, source)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Kiest [next] uit [from]; na afloop volgt de volgende uit die lijst. Zonder lijst stopt het daar. */
@@ -459,11 +602,21 @@ class Playback(
         sessionWrites?.join()
     }
 
+    /**
+     * De volgende in de playlist (playlistSuccessor op iOS, sinds b29ff40). Ging [current] er intussen uit, dan
+     * de aflevering die erna kwam.
+     */
+    private fun playlistSuccessor(current: Episode): Episode? {
+        val library = library ?: return null
+        if (current.id in library.playlistIDs) return successor(current, library.playlist)
+        return library.playlist.firstOrNull { it.id == nextAfterRemoval }
+    }
+
     /** De aflevering na [current] in de lijst [from] (successor(after:from:) op iOS). */
     private suspend fun nextAfter(current: Episode, from: PlaybackSource): Episode? {
         val library = library ?: return null
         return when (from) {
-            PlaybackSource.Playlist -> successor(current, library.playlist)
+            PlaybackSource.Playlist -> playlistSuccessor(current)
             PlaybackSource.Downloads -> successor(current, library.saved)
             is PlaybackSource.DownloadedShow -> successor(current, library.downloads(from.feed, from.name, listOf(current)))
             PlaybackSource.Recent -> withContext(io) { archive.recent(now = clock(), limit = 1, after = current).firstOrNull() }
@@ -496,11 +649,16 @@ class Playback(
         snapshot: List<Episode>? = null,
         handover: Boolean = false,
     ) {
+        // De "Play next" gaat nu spelen: hij blijft op zijn plek in de playlist (sinds iOS b29ff40).
+        if (queuedNextID == next.id) library?.clearPick(restoreOrder = false)
         val changed = from != source || next.id != episode?.id
+        if (changed) nextAfterRemoval = null
         source = from
         if (from !is PlaybackSource.Preview) preview = emptyList()
         advancing = handover
         if (next.id != episode?.id) {
+            streamInstead = false
+            localFileFailed = false
             if (sleepTimer == SleepTimer.EpisodeEnd) cancelSleepTimer()
             halt()
             unload()
@@ -521,24 +679,37 @@ class Playback(
     }
 
     override fun onEnded() {
+        val current = episode
+        // De volgende in de playlist, voordat de afgelopen aflevering eruit gaat (sinds iOS b29ff40).
+        val playlistNext = if (current != null && source == PlaybackSource.Playlist) playlistSuccessor(current) else null
         // Een afgelopen aflevering verdwijnt uit Recent Episodes (sinds iOS 21645f8).
-        episode?.let(::removeFromRecent)
+        current?.let(::removeFromRecent)
         val stopHere = sleepTimer == SleepTimer.EpisodeEnd
         val from = if (stopHere) null else source
-        val current = episode
         advancing = from != null && current != null
         halt()
         // De volgende keer vooraan (sinds iOS f81db92 zonder eerst nog naar het begin te springen).
         offset = 0
         storeOffset()
         unload()
+        // Sinds iOS b29ff40 gaat een afgelopen aflevering ook uit de playlist, uit welke lijst je hem ook koos.
+        val library = library
+        if (current != null && library != null) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { library.removeFromPlaylist(current) }
+        }
         if (stopHere) cancelSleepTimer()
         if (from == null || current == null) return
         // De volgende opzoeken kan even duren (in het archief); pauze of afspelen breekt het af, zoals op iOS.
         // Meteen beginnen: staat de volgende al in een lijst in het geheugen, dan start hij zonder omweg.
         advanceJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // Eerst de "Play next", uit welke lijst je ook koos; daarna gaat het verder in de playlist (sinds iOS b29ff40).
+            queuedNext?.let { queued ->
+                advanceJob = null
+                choose(queued, PlaybackSource.Playlist, beginStartup(queued), handover = true)
+                return@launch
+            }
             val next = try {
-                nextAfter(current, from)
+                if (from == PlaybackSource.Playlist) playlistNext else nextAfter(current, from)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -659,11 +830,19 @@ class Playback(
         offsetReady = false
         offset = 0
         val episode = episode ?: return
+        // Sinds iOS b29ff40: een bekende plek (uit de lijsten of van eerder) hoeft niet opnieuw gelezen te worden.
+        resumePositions[episode.id]?.let { cached ->
+            offset = cached
+            savedOffset = cached
+            offsetReady = true
+            return
+        }
         enqueueHistory {
             if (selection != current) return@enqueueHistory
             var position = 0L
             try {
                 position = (withContext(io) { archive.position(episode.url) } * 1000).toLong()
+                if (selection == current) cachePosition(position, episode.id)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -680,6 +859,7 @@ class Playback(
     private fun unload() {
         positioned = false
         requestedPosition = null
+        loadedFromFile = false
         player.checkpointAt(null)
         remainingMinutes = null
         durationMs = null
@@ -705,6 +885,7 @@ class Playback(
         // Liep de slaaptimer af terwijl de telefoon sliep, dan is hij al voorbij (zoals op iOS).
         (sleepTimer as? SleepTimer.Deadline)?.let { if (clock() >= it.at) cancelSleepTimer() }
         playbackFailed = false
+        localFileFailed = false
         startInterval = interval
         active = true
         configureTimeObserver()
@@ -725,7 +906,9 @@ class Playback(
             // laden meteen, ook als de bewaarde plek nog gelezen wordt. Tijdens het voorbereiden laadt Media3
             // alleen het begin van het bestand (PausedLoadControl laadt pas bij met afspelen aan), dus er gaat
             // niets voor niets over het netwerk.
-            val local = downloads?.location(episode.url)?.takeIf { it.exists() }
+            // Na "Stream episode" niet van het toestel (sinds iOS b29ff40).
+            val local = downloads?.location(episode.url)?.takeIf { !streamInstead && it.exists() }
+            loadedFromFile = local != null
             player.load(episode, local?.toURI()?.toString() ?: episode.url, requestedPosition ?: if (offsetReady) offset else 0)
             updateRemaining()
         }
@@ -797,10 +980,12 @@ class Playback(
 
     private fun fail() {
         endStartupTrace("failed")
+        // Sinds iOS b29ff40: mislukte een download op het toestel, dan biedt Retry "Download again" en "Stream episode".
+        localFileFailed = loadedFromFile
         playbackFailed = true
         pause()
         unload()
-        message = Message.PlayFailed
+        message = if (localFileFailed) Message.DownloadedFileFailed else Message.PlayFailed
     }
 
     /** Bewaart de positie, bij pauze en als de app naar de achtergrond gaat. */
@@ -815,11 +1000,17 @@ class Playback(
         if (!offsetReady || savedOffset == offset) return
         val position = offset
         savedOffset = position
+        cachePosition(position, episode.id)
         enqueueHistory {
             try {
                 withContext(io) { archive.savePosition(position / 1000.0, episode.url) }
             } catch (error: Exception) {
-                if (this.episode?.id == episode.id) savedOffset = UNSAVED
+                // Niet bewaard: dan ook niet als bekende plek tonen (sinds iOS b29ff40).
+                if (resumePositions[episode.id] == position) {
+                    resumePositions = resumePositions - episode.id
+                    positionOrder.remove(episode.id)
+                    if (this.episode?.id == episode.id) savedOffset = UNSAVED
+                }
                 throw error
             }
         }

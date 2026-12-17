@@ -459,6 +459,86 @@ class DownloadsTest {
         assertEquals(listOf("download", "stream"), trace.media)
     }
 
+    // Sinds iOS b29ff40: alleen af te spelen audio telt als download, en een download die niet speelt
+    // biedt "Download again" en "Stream episode".
+
+    @Test
+    fun aDownloadMustBePlayableAudio() = runBlocking {
+        var playable = false
+        val checked = Downloads(downloads.directory, File(downloads.directory.parentFile, "Transfers"), AudioCheck { playable })
+        val library = Library(EpisodeArchive(JdbcSql()), CoroutineScope(Dispatchers.Unconfined), checked, io = Dispatchers.Default)
+        library.loadIfNeeded()
+        val item = episode(1)
+        assertFalse(library.download(item))
+        assertTrue("de knop heet dan Retry download", item.id in library.failedDownloads)
+        assertEquals(Message.DownloadFailed(item.title), library.message)
+        assertFalse(item.id in library.savedIDs)
+        assertFalse(checked.location(item.url).exists())
+        assertTrue("geen halve bestanden", leftovers().isEmpty())
+        playable = true
+        assertTrue(library.download(item))
+        assertFalse(item.id in library.failedDownloads)
+        assertEquals(listOf(item.id), library.saved.map { it.id })
+    }
+
+    @Test
+    fun downloadAgainReplacesABrokenFileAndPlays() = runBlocking {
+        val library = library()
+        val item = episode(1)
+        library.download(item)
+        val file = downloads.location(item.url)
+        file.writeText("kapot")
+        val player = FakePlayer()
+        val playback = Playback(library.archive, player, MemorySettings(), this, startingDelayMs = 50, downloads = downloads)
+            .also { it.attach(library) }
+        playback.select(item)
+        playback.awaitHistory()
+        assertTrue(player.uris.last().startsWith("file:"))
+        player.listener?.onFailed()
+        assertTrue(playback.localFileFailed)
+        assertEquals(Message.DownloadedFileFailed, playback.message)
+
+        playback.downloadAgain()
+        playback.awaitHistory()
+        assertArrayEquals(audio, file.readBytes())
+        assertEquals("één keer in de lijst", listOf(item.id), library.saved.map { it.id })
+        assertTrue("speelt meteen", playback.active)
+        assertFalse(playback.localFileFailed)
+        assertTrue(player.uris.last().startsWith("file:"))
+        playback.pause()
+    }
+
+    @Test
+    fun streamEpisodePlaysFromTheInternetInstead() = runBlocking {
+        val library = library()
+        val item = episode(1)
+        val other = episode(2)
+        library.download(item)
+        val player = FakePlayer()
+        val playback = Playback(library.archive, player, MemorySettings(), this, startingDelayMs = 50, downloads = downloads)
+            .also { it.attach(library) }
+        playback.select(item)
+        playback.awaitHistory()
+        player.listener?.onFailed()
+        assertTrue(playback.localFileFailed)
+
+        playback.streamEpisode()
+        playback.awaitHistory()
+        assertEquals(item.url, player.uris.last())
+        assertFalse(playback.localFileFailed)
+        // Mislukt de stream, dan is het een gewone fout.
+        player.listener?.onFailed()
+        assertFalse(playback.localFileFailed)
+        assertEquals(Message.PlayFailed, playback.message)
+
+        // Een andere keuze en weer terug: weer van het toestel.
+        playback.select(other)
+        playback.select(item)
+        playback.awaitHistory()
+        assertTrue(player.uris.last().startsWith("file:"))
+        playback.pause()
+    }
+
     // Uit het iOS-meetprotocol (PLAYBACK-MEASUREMENTS.md): een download speelt in vliegtuigmodus, ook
     // vooruitspoelen en na een herstart, zonder één netwerkverzoek. Hier weigert de server alles.
 

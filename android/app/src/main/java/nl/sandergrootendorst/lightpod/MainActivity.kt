@@ -55,7 +55,8 @@ fun shared(context: Context): Shared = shared ?: synchronized(Shared::class.java
         val scope = MainScope()
         val player = MediaPlayer(app)
         // Downloads in de opslag van de app (map Podcasts), niet in de back-up (res/xml/backup_rules.xml).
-        val downloads = Downloads(File(app.filesDir, "Podcasts"), File(app.cacheDir, "Transfers"))
+        // Sinds iOS b29ff40 telt een download alleen als het af te spelen audio is (AndroidAudioCheck).
+        val downloads = Downloads(File(app.filesDir, "Podcasts"), File(app.cacheDir, "Transfers"), AndroidAudioCheck)
         val covers = Covers(app.cacheDir, ::shrinkCover)
         // De lijsten van niet-gevolgde podcasts waaruit je speelt, als "show-queue-…" in de opslag van de app.
         val playback = Playback(

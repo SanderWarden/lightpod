@@ -228,7 +228,7 @@ class ContinuePlaybackTest {
         // Na de herstart in Edit omgezet: de oudste vooraan, de nieuwste achteraan.
         val byUrl = library.playlist.associateBy { it.url }
         library.reorderPlaylist(listOf(oldest, middle, newest).map { byUrl.getValue(it.url) })
-        library.awaitPlaylistOrder()
+        library.flushQueueWrites()
 
         after.play()
         after.awaitHistory()

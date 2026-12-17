@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +54,16 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -115,6 +121,41 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
 
     /** De schakelaar "All Episodes / Downloaded (n)" staat op Downloaded. */
     var downloadsOnly by mutableStateOf(false)
+
+    /** Eerdere zoekresultaten, nieuwste eerst, hooguit 100: voor de suggesties tijdens het typen (sinds iOS b29ff40). */
+    private var previousShows by mutableStateOf<List<Show>>(emptyList())
+
+    /** Een suggestie tijdens het typen: een podcast met zijn feed. */
+    data class Suggestion(val url: String, val title: String)
+
+    /**
+     * Tijdens het typen (zoekveld actief, iets ingevuld, geen RSS-link) hooguit drie podcasts waarvan de naam het
+     * zoekwoord bevat (suggestions op iOS, sinds b29ff40): eerst wat je volgt, dan eerdere zoekresultaten.
+     */
+    val suggestions: List<Suggestion>
+        get() {
+            val term = query.trim()
+            if (!searching || term.isEmpty() || feedLink(term) != null) return emptyList()
+            val result = mutableListOf<Suggestion>()
+            fun add(url: String, title: String) {
+                if (title.contains(term, ignoreCase = true) && result.none { it.url == url }) result.add(Suggestion(url, title))
+            }
+            for (show in library.follows) {
+                add(show.url, show.title)
+                if (result.size == 3) return result
+            }
+            for (show in previousShows) {
+                show.feedUrl?.let { add(it, show.collectionName) }
+                if (result.size == 3) break
+            }
+            return result
+        }
+
+    /** Een suggestie gekozen: de naam komt in het zoekveld en de podcast gaat open. */
+    fun openSuggestion(suggestion: Suggestion) {
+        query = suggestion.title
+        open(suggestion.url, suggestion.title)
+    }
     private var validators = FeedValidators()
     private var request: Job? = null
 
@@ -131,6 +172,8 @@ class CatalogState(private val library: Library, private val scope: CoroutineSco
             shows = emptyList()
             run {
                 val found = Catalog.search(term, country)
+                val ids = found.mapTo(HashSet()) { it.id }
+                previousShows = (found + previousShows.filter { it.id !in ids }).take(100)
                 shows = found
                 if (found.isEmpty()) message = R.string.no_podcasts_found
             }
@@ -228,6 +271,10 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
     val focus = LocalFocusManager.current
     val feedTitle = state.feedTitle
     val feedURL = state.feedURL
+    // Zijn er geen downloads van deze podcast meer, dan staat de schakelaar weer op alle afleveringen (sinds iOS b29ff40).
+    val hasDownloads = feedTitle != null &&
+        library.downloads(feedURL, state.episodes.firstOrNull()?.show ?: feedTitle, state.episodes).isNotEmpty()
+    LaunchedEffect(hasDownloads) { if (!hasDownloads) state.downloadsOnly = false }
 
     Column(Modifier.fillMaxSize()) {
         if (feedURL != null && feedTitle != null) {
@@ -251,10 +298,12 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                 if (feedTitle != null) {
                     item {
                         val title = state.episodes.firstOrNull()?.show ?: feedTitle
+                        // Sinds iOS b29ff40 groter (title2, vet); de kop "Episodes" eronder is weg.
                         Text(
                             title.ifEmpty { feedTitle },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White,
                             modifier = Modifier.content().semantics { heading() },
                         )
@@ -269,9 +318,6 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                     val downloads = library.downloads(feedURL, showName, state.episodes)
                     if (downloads.isNotEmpty()) {
                         item { EpisodeFilter(state.downloadsOnly, downloads.size) { state.downloadsOnly = it } }
-                    }
-                    if (state.episodes.isNotEmpty()) {
-                        item { SectionTitle(stringResource(R.string.episodes_header)) }
                     }
                     val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
                     val displayed = if (onlyDownloads) downloads else state.episodes
@@ -291,7 +337,7 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                             })
                         }
                     }
-                    if (state.moreEpisodes && !state.downloadsOnly && feedURL != null) {
+                    if (state.moreEpisodes && !onlyDownloads && feedURL != null) {
                         item {
                             Row(Modifier.content()) {
                                 TextButton(
@@ -315,6 +361,22 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
                         }
                     }
                 } else {
+                    // Tijdens het typen eerst hooguit drie suggesties (sinds iOS b29ff40).
+                    items(state.suggestions, key = { "suggestion:" + it.url }) { suggestion ->
+                        Text(
+                            suggestion.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White,
+                            modifier = Modifier
+                                .content()
+                                .heightIn(min = 44.dp)
+                                .clickable(role = Role.Button) {
+                                    focus.clearFocus()
+                                    state.openSuggestion(suggestion)
+                                }
+                                .wrapContentHeight(Alignment.CenterVertically),
+                        )
+                    }
                     items(state.shows) { show ->
                         Box(Modifier.content()) {
                             ListLink(show.collectionName, bold = false, cover = { CoverThumbnail(library, null, show.artworkUrl60) }) {
@@ -375,16 +437,6 @@ private fun EpisodeFilter(downloadsOnly: Boolean, count: Int, onChange: (Boolean
             }
         }
     }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.content().semantics { heading() },
-    )
 }
 
 @Composable
@@ -500,14 +552,25 @@ private fun PodcastBar(following: Boolean, showsFollow: Boolean, onBack: () -> U
             }
             Spacer(Modifier.weight(1f))
             if (showsFollow) {
+                // Sinds iOS b29ff40: gevolgd staat er grijs "Gevolgd" op een donkere knop; tikken ontvolgt. TalkBack
+                // zegt "Unfollow" of "Follow".
+                val label = stringResource(if (following) R.string.unfollow else R.string.follow)
                 Button(
                     onClick = onFollow,
-                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.Black),
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = if (following) ButtonDefaults.buttonColors(containerColor = FollowedButton, contentColor = MetaGray)
+                    else ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.Black),
+                    modifier = Modifier.heightIn(min = 48.dp).clearAndSetSemantics {
+                        contentDescription = label
+                        role = Role.Button
+                    },
                 ) {
-                    Icon(if (following) LightpodIcons.Check else LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(if (following) R.string.unfollow else R.string.follow), fontWeight = FontWeight.SemiBold)
+                    if (following) {
+                        Text(stringResource(R.string.followed), fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Icon(LightpodIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.follow), fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -538,3 +601,6 @@ private fun NoPodcastsYet(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** De donkere knop "Gevolgd" (Color(white: 0.08) op iOS, sinds b29ff40). */
+private val FollowedButton = Color(0xFF141414)

@@ -13,6 +13,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Wegvegen wordt eerst bewaard; daarna laadt de lijst één keer opnieuw. Lukt bewaren niet, dan komt de aflevering terug met een melding (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
 | Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
+| De verversknop is tekst: "Pull to refresh", of "Cancel" tijdens verversen; alleen als er iets te verversen is (sinds `b29ff40`). | Hetzelfde; TalkBack noemt hem "Check for new episodes" of "Stop refreshing", zoals VoiceOver. | = | |
+| "Downloads (n)" in de kop: alleen de downloads, zonder Recent Episodes (sinds `b29ff40`). | Hetzelfde. | = | |
 | Eén teken bij verversen: na omlaag trekken het trekrondje, na de knop een wieltje midden in beeld, zonder tekst (sinds `12b5d1c`). | Hetzelfde. | = | |
 | Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
 | Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
@@ -25,8 +27,10 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 |---|---|---|---|
 | Zoekveld voor naam of RSS-link; zoeken via Apple, land NL, hooguit 25. | Hetzelfde. | = | |
 | Lijst met gevolgde podcasts, zonder kop "Following" (sinds `6c698b5`), met uitleg als die leeg is. | Hetzelfde. | = | |
+| Tijdens het typen hooguit drie suggesties: gevolgde podcasts, dan eerdere zoekresultaten (sinds `b29ff40`). | Hetzelfde. | = | |
 | Zoeken en een podcast openen geven het na 20 seconden op: "The server took too long to respond. Try again." (sinds `f81db92`). | Hetzelfde. | = | |
 | Podcastpagina: terug, titel, Follow/Unfollow. | Hetzelfde. Daarnaast werkt de terugknop van Android. | ≈ | |
+| Podcastpagina: grote titel, geen kop "Episodes"; gevolgd staat er "Gevolgd" op een donkere knop (sinds `b29ff40`). | Hetzelfde ("Gevolgd" letterlijk overgenomen, zie IOS-SYNC.md). | = | |
 | "All Episodes / Downloaded (n)" alleen als er downloads zijn. | Hetzelfde; de schakelaar is zelf getekend en lijkt op die van iOS. | ≈ | |
 | Afleveringen met datum, 50 per keer voor gevolgde podcasts. | Hetzelfde. | = | |
 
@@ -39,6 +43,9 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Vegen: Remove from playlist, helemaal doorvegen haalt eruit. | Hetzelfde. | = | |
 | Slepen telt niet als de playlist intussen veranderde (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
+| "Play next": direct na wat er speelt, één tegelijk, "Cancel play next" zet terug (sinds `b29ff40`). | Hetzelfde. | = | |
+| Een afgelopen aflevering gaat uit de playlist, uit elke lijst (sinds `b29ff40`). | Hetzelfde. | = | |
+| Lukt bewaren niet, dan komt de bewaarde playlist terug met een melding (sinds `b29ff40`). | Hetzelfde. | = | |
 | Na een herstart verder in dezelfde lijst (sinds `50d7d2f`). | Hetzelfde. | = | |
 
 ## Afleveringsregel
@@ -50,6 +57,9 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Rondje met afspelen/pauze links; wat speelt heeft een teal titel. | Hetzelfde. | = | |
 | + / ✓ / – voor de playlist. | Hetzelfde. | = | |
 | Downloadknop met wieltje, daarna een mint pijltje; prullenbak. | Hetzelfde. Het wieltje is het Android-wieltje. | ≈ | |
+| Na een mislukte download heet de knop "Retry download" (sinds `b29ff40`). | Hetzelfde. | = | |
+| Een bewaarde plek: "Resume · N min in" (of "Resume") in plaats van de datum; de resterende minuten alleen zolang hij speelt (sinds `b29ff40`). | Hetzelfde. | = | |
+| Ingedrukt houden: contextmenu met "Play next", niet bij wat er speelt (sinds `b29ff40`). | Een klein menu aan het hoesje met "Play next"; TalkBack biedt het aan als actie bij ingedrukt houden. | ≈ | |
 | Bij grote letters schuiven de knoppen onder de titel. | Hetzelfde (dezelfde grens van 186 punten). | = | |
 | Knoppen 44 punten. | Knoppen minstens 48 dp (Androids richtlijn). | ≈ | |
 
@@ -72,6 +82,8 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Schuifbalk en resttijd lopen alleen mee als de app in beeld is. | Hetzelfde (`Playback.setVisible`). | = | |
 | Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |
 | "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
+| Een download die niet speelt: "Couldn’t play the downloaded file." en Retry met "Download again" of "Stream episode" (sinds `b29ff40`). | Hetzelfde. | = | |
+| Afspeelblad: "Up next: …" of "Stops after this episode"; tikken op de podcast opent hem op Shows (sinds `b29ff40`). | Hetzelfde. | = | |
 | Geen geluid binnen 15 seconden na het starten: Retry (sinds `f81db92`). | Hetzelfde. | = | |
 | Het laden begint al terwijl de bewaarde plek gelezen wordt; vooruit of terug tijdens het starten gaat niet verloren (sinds `f81db92`). | Hetzelfde. | = | |
 | Hapert een stream 8 seconden: Retry (sinds `50d7d2f`). | Hetzelfde; telt ook wachten na schuiven tijdens het spelen. | ≈ | |
@@ -93,6 +105,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Tijdens verversen of openen worden geen hoesjes opgehaald. | Hetzelfde. | = | |
 | Hoesjes in de lijsten: hooguit 2 tegelijk, een minuut niet opnieuw na een mislukking, niet in een verborgen tabblad (sinds `babe014`). | Hetzelfde; een verborgen tabblad bestaat op Android niet. | = | |
 | Downloads: SHA-256 van de link, niet in de back-up. | Hetzelfde. | = | |
+| Een download telt alleen als het af te spelen audio is, gecontroleerd met de speler (sinds `b29ff40`). | Gecontroleerd met de `MediaExtractor` van het systeem, niet met Media3 zelf. | ≈ | |
 | Eén SQLite-database met dezelfde tabellen. | Hetzelfde; UPSERT omgeschreven voor Android 8. | ≈ | |
 | Back-up: database en instellingen wel, downloads niet. | Hetzelfde (`data_extraction_rules.xml`). | = | |
 | Altijd donker; mint en teal. | Hetzelfde (kleuren van iOS 26). | = | |

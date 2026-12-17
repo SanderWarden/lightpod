@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
+import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
 import nl.sandergrootendorst.lightpod.SleepTimer
 import java.util.Date
@@ -97,6 +99,11 @@ import kotlin.math.roundToInt
 //   één rij knoppen (slaaptimer, 15 s terug, afspelen/pauze, 15 s vooruit, meer). Onder "meer" staan
 //   de shownotes, die in een eigen blad openen, en de playlist en de download.
 // De voortgang loopt alleen mee zolang de app in beeld is (Playback.setVisible); op de achtergrond niet.
+// Sinds iOS b29ff40:
+// - mislukt een download op het toestel, dan opent Retry een menu met "Download again" en "Stream episode";
+// - onder de knoppen staat wat er daarna speelt ("Up next: …"), of "Stops after this episode" bij de slaaptimer.
+//   Is dat een "Play next", dan opent tikken "Cancel play next";
+// - tikken op de podcast boven de titel opent zijn pagina op Shows.
 
 /** De platte spelerbalk boven de tabbladen, zodra er een aflevering gekozen is. */
 @Composable
@@ -135,9 +142,7 @@ fun PlayerBar(playback: Playback, onOpen: () -> Unit) {
                 )
             }
             if (playback.playbackFailed) {
-                TextButton(onClick = playback::play, colors = ButtonDefaults.textButtonColors(contentColor = Mint)) {
-                    Text(stringResource(R.string.retry))
-                }
+                PlaybackRetry(playback)
             } else {
                 RoundButton(
                     stringResource(if (playback.active) R.string.pause else R.string.resume_playback),
@@ -180,7 +185,7 @@ private fun ProgressLine(playback: Playback) {
  * deel, het pijltje, omlaag vegen of de terugknop sluit het.
  */
 @Composable
-fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
+fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit, onOpenShow: (Episode) -> Unit) {
     val episode = playback.episode ?: return
     val pauseLabel = stringResource(R.string.pause)
     val resumeLabel = stringResource(R.string.resume_playback)
@@ -233,9 +238,16 @@ fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
                         .background(SheetBorder)
                 )
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                    Column(Modifier.weight(1f)) {
                         val details = listOfNotNull(episode.show, episode.published?.let(::shortEpisodeDate)).joinToString(" · ")
-                        Text(details, fontSize = 12.sp, lineHeight = 16.sp, color = MetaGray)
+                        // Tikken opent de pagina van de podcast op Shows (sinds iOS b29ff40), als bekend is welke feed het is.
+                        Text(
+                            details,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = MetaGray,
+                            modifier = Modifier.clickable(enabled = episode.feedURL != null, role = Role.Button) { onOpenShow(episode) },
+                        )
                         Text(
                             episode.title,
                             fontSize = 20.sp,
@@ -260,9 +272,7 @@ fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
             ) {
                 SleepTimerButton(playback)
                 if (playback.playbackFailed) {
-                    TextButton(onClick = playback::play, colors = ButtonDefaults.textButtonColors(contentColor = Mint)) {
-                        Text(stringResource(R.string.retry))
-                    }
+                    PlaybackRetry(playback)
                 } else {
                     RoundButton(stringResource(R.string.back_15_seconds), Color.Transparent, playback::rewind, size = 52.dp) {
                         Fifteen(forward = false)
@@ -292,6 +302,7 @@ fun PlayerSheet(playback: Playback, library: Library, onClose: () -> Unit) {
                 }
                 EpisodeActions(episode, library, onShowNotes = { notesOpen = true })
             }
+            UpcomingEpisode(playback, library)
         }
         // De shownotes openen apart, via "…", zodat het afspeelblad klein blijft.
         val notes = episode.notes
@@ -387,7 +398,8 @@ fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) 
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.download_episode)) },
+                // Na een mislukte download "Retry download" (sinds iOS b29ff40).
+                text = { Text(stringResource(if (episode.id in library.failedDownloads) R.string.retry_download else R.string.download_episode)) },
                 trailingIcon = { Icon(LightpodIcons.DownloadLine, contentDescription = null) },
                 // Pas als de bibliotheek geladen is (sinds iOS f81db92).
                 enabled = library.isLoaded && !saved && !busy,
@@ -406,6 +418,111 @@ fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) 
                 },
             )
         }
+    }
+}
+
+/**
+ * Retry na een fout (PlaybackRetry op iOS, sinds b29ff40). Mislukte een download op het toestel, dan een menu met
+ * "Download again" (opnieuw ophalen en dan spelen) en "Stream episode" (van internet spelen).
+ */
+@Composable
+private fun PlaybackRetry(playback: Playback) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { if (playback.localFileFailed) open = true else playback.play() },
+            colors = ButtonDefaults.textButtonColors(contentColor = Mint),
+        ) {
+            Text(stringResource(R.string.retry), fontWeight = FontWeight.SemiBold)
+        }
+        DropdownMenu(expanded = open && playback.localFileFailed, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.download_again)) },
+                onClick = {
+                    open = false
+                    playback.startDownloadAgain()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.stream_episode)) },
+                onClick = {
+                    open = false
+                    playback.streamEpisode()
+                },
+            )
+        }
+    }
+}
+
+/** Waar "Up next" van afhangt (Query in UpcomingEpisode op iOS): verandert er iets, dan wordt hij opnieuw opgezocht. */
+private data class UpcomingQuery(
+    val current: String?,
+    val source: PlaybackSource?,
+    val queued: String?,
+    val playlist: List<Episode>,
+    val downloads: List<Episode>,
+    val archive: Int,
+    val history: Int,
+    val stopping: Boolean,
+)
+
+/**
+ * Onder de knoppen in het afspeelblad (UpcomingEpisode op iOS, sinds b29ff40): "Stops after this episode" bij de
+ * slaaptimer aan het eind, anders "Up next: …" met de aflevering die daarna speelt. Is dat een "Play next", dan
+ * opent tikken een menu met "Cancel play next".
+ */
+@Composable
+private fun UpcomingEpisode(playback: Playback, library: Library) {
+    val query = UpcomingQuery(
+        current = playback.episode?.id,
+        source = playback.source,
+        queued = playback.queuedNextID,
+        playlist = library.playlist,
+        downloads = library.saved,
+        archive = library.archiveVersion,
+        history = playback.historyVersion,
+        stopping = playback.sleepTimer == SleepTimer.EpisodeEnd,
+    )
+    var next by remember { mutableStateOf<Episode?>(null) }
+    LaunchedEffect(query) {
+        next = if (query.stopping) null else playback.upcomingEpisode()
+    }
+    val style = Modifier.padding(top = 6.dp)
+    val upcoming = next
+    when {
+        query.stopping -> Text(stringResource(R.string.stops_after_this_episode), fontSize = 12.sp, lineHeight = 16.sp, color = MetaGray, modifier = style)
+        upcoming != null && upcoming.id == playback.queuedNextID -> {
+            var open by remember { mutableStateOf(false) }
+            Box(style) {
+                Text(
+                    stringResource(R.string.up_next, upcoming.title),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = MetaGray,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(role = Role.Button) { open = true },
+                )
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cancel_play_next)) },
+                        onClick = {
+                            open = false
+                            library.clearPick(restoreOrder = true)
+                        },
+                    )
+                }
+            }
+        }
+        upcoming != null -> Text(
+            stringResource(R.string.up_next, upcoming.title),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = MetaGray,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = style,
+        )
     }
 }
 

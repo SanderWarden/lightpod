@@ -15,10 +15,11 @@ fun Message.text(): String = when (this) {
     Message.DownloadNotRemoved -> stringResource(R.string.download_not_removed)
     Message.DownloadCleanupFailed -> stringResource(R.string.download_cleanup_failed)
     Message.PlaylistNotSaved -> stringResource(R.string.playlist_not_saved)
-    Message.PlaylistOrderNotSaved -> stringResource(R.string.playlist_order_not_saved)
+    Message.PlaylistNotReloaded -> stringResource(R.string.playlist_not_reloaded)
     Message.HistoryNotSaved -> stringResource(R.string.history_not_saved)
     Message.PositionNotRestored -> stringResource(R.string.position_not_restored)
     Message.PlayFailed -> stringResource(R.string.play_failed)
+    Message.DownloadedFileFailed -> stringResource(R.string.downloaded_file_failed)
     Message.NextEpisodeFailed -> stringResource(R.string.next_episode_failed)
     Message.QueueNotSaved -> stringResource(R.string.queue_not_saved)
 }
