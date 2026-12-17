@@ -1,4 +1,6 @@
 import Foundation
+import AVFoundation
+import UniformTypeIdentifiers
 import CryptoKit
 import Observation
 
@@ -6,6 +8,22 @@ nonisolated enum Downloads {
     static func location(_ url: URL) -> URL {
         let key = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
         return URL.applicationSupportDirectory.appending(path: "Podcasts").appending(path: key).appendingPathExtension(url.pathExtension.isEmpty ? "mp3" : url.pathExtension)
+    }
+
+    @concurrent static func validate(_ file: URL, response: URLResponse, original: URL) async throws {
+        // URLSession gives the temporary file a generic suffix. Give AVFoundation
+        // a format hint without copying the downloaded audio.
+        let mimeExtension = response.mimeType.flatMap { UTType(mimeType: $0) }
+            .flatMap { $0.conforms(to: .audiovisualContent) ? $0.preferredFilenameExtension : nil }
+        let suffix = mimeExtension ?? original.pathExtension
+        let alias = file.deletingLastPathComponent().appending(path: UUID().uuidString).appendingPathExtension(suffix)
+        try FileManager.default.linkItem(at: file, to: alias)
+        defer { try? FileManager.default.removeItem(at: alias) }
+        let asset = AVURLAsset(url: alias)
+        guard try await asset.load(.isPlayable),
+              !(try await asset.loadTracks(withMediaType: .audio)).isEmpty else {
+            throw URLError(.cannotDecodeContentData)
+        }
     }
 
     @concurrent static func install(_ temporaryFile: URL, for url: URL) async throws {
@@ -47,8 +65,10 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
     private(set) var follows: [FollowedPodcast] = []
     private(set) var archiveVersion = 0
     let archive: EpisodeArchive
-    private(set) var saved: [Episode] = []
-    private(set) var playlist: [Episode] = []
+    private(set) var savedVersion = 0
+    private(set) var saved: [Episode] = [] { didSet { savedVersion += 1 } }
+    private(set) var playlistVersion = 0
+    private(set) var playlist: [Episode] = [] { didSet { playlistVersion += 1 } }
     private var downloadsByFeed: [URL: [Episode]] = [:]
     private var legacyByShow: [String: [Episode]] = [:]
     private var legacyByID: [URL: Episode] = [:]
@@ -107,6 +127,8 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
             follows = try await archive.start(legacy: defaults.data(forKey: "follows"))
             defaults.removeObject(forKey: "follows")
             snapshot = try await archive.restoreCollections(defaults: defaults)
+            nextPick = try await archive.nextPick(legacy: defaults.string(forKey: "queuedNextID"))
+            defaults.removeObject(forKey: "queuedNextID")
             playlist = snapshot.playlist
             playlistIDs = Set(playlist.map(\.id))
             collectionsReady = true
@@ -148,51 +170,100 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
         return saved
     }
 
-    private var changingPlaylist = Set<URL>()
-
+    private(set) var nextPick: EpisodeArchive.NextPick?
     private var orderWrite: Task<Void, Never>?
     private var orderRevision = 0
+    private var queueNeedsReload = false
+    var willRemovePlaylistItem: ((URL, URL?) -> Void)?
 
-    func reorderPlaylist(_ ordered: [Episode]) {
-        let ids = ordered.map(\.id)
-        guard ids != playlist.map(\.id) else { return }
-        playlist = ordered
+    @discardableResult private func applyQueue(_ order: [Episode], pick: EpisodeArchive.NextPick?,
+                                               adding: Episode? = nil, removing: URL? = nil) -> Task<Void, Never> {
+        playlist = order
+        playlistIDs = Set(order.map(\.id))
+        nextPick = pick
         orderRevision += 1
         let revision = orderRevision
         let previous = orderWrite
-        orderWrite = Task {
+        let task = Task {
             await previous?.value
-            do { try await archive.orderPlaylist(ids) }
-            catch {
-                message = "Couldn’t save your playlist order."
-                if revision == orderRevision, let stored = try? await archive.playlistOrder(), revision == orderRevision {
-                    let ranks = Dictionary(uniqueKeysWithValues: stored.enumerated().map { ($1, $0) })
-                    playlist.sort { ranks[$0.id, default: .max] < ranks[$1.id, default: .max] }
+            if !queueNeedsReload {
+                do {
+                    try await archive.saveQueue(order.map(\.id), pick: pick, adding: adding, removing: removing)
+                } catch {
+                    queueNeedsReload = true
+                    message = "Couldn’t save your playlist."
                 }
+            }
+            if queueNeedsReload, revision == orderRevision {
+                do {
+                    let snapshot = try await archive.restoreCollections(defaults: defaults)
+                    let savedPick = try await archive.nextPick()
+                    guard revision == orderRevision else { return }
+                    playlist = snapshot.playlist
+                    playlistIDs = Set(playlist.map(\.id))
+                    nextPick = savedPick
+                    queueNeedsReload = false
+                } catch { message = "Couldn’t reload your playlist." }
             }
             if revision == orderRevision { orderWrite = nil }
         }
+        orderWrite = task
+        return task
+    }
+
+    func flushQueueWrites() async { await orderWrite?.value }
+
+    func reorderPlaylist(_ ordered: [Episode], after current: URL?) {
+        guard ordered != playlist else { return }
+        let index = current.flatMap { id in ordered.firstIndex { $0.id == id } }
+        let next = ordered.dropFirst(index.map { $0 + 1 } ?? 0).first
+        let pick = nextPick.flatMap { _ in next.map { EpisodeArchive.NextPick(id: $0.id, originalIndex: nil) } }
+        applyQueue(ordered, pick: pick)
+    }
+
+    func prioritize(_ chosen: Episode, after current: URL?) async {
+        guard collectionsReady, nextPick?.id != chosen.id else { return }
+        var order = normalQueue
+        let original = order.firstIndex { $0.id == chosen.id }
+        if let original { order.remove(at: original) }
+        let index = current.flatMap { id in order.firstIndex { $0.id == id } }
+        order.insert(chosen, at: index.map { $0 + 1 } ?? 0)
+        await applyQueue(order, pick: .init(id: chosen.id, originalIndex: original ?? order.count - 1),
+                         adding: playlistIDs.contains(chosen.id) ? nil : chosen).value
+    }
+
+    private var normalQueue: [Episode] {
+        var order = playlist
+        if let pick = nextPick, let original = pick.originalIndex,
+           let index = order.firstIndex(where: { $0.id == pick.id }) {
+            let item = order.remove(at: index)
+            order.insert(item, at: min(max(0, original), order.count))
+        }
+        return order
+    }
+
+    func clearPick(restoreOrder: Bool) {
+        guard nextPick != nil else { return }
+        applyQueue(restoreOrder ? normalQueue : playlist, pick: nil)
     }
 
     func removeFromPlaylist(_ episode: Episode) async {
-        guard playlistIDs.contains(episode.id) else { return }
-        await togglePlaylist(episode)
+        guard let index = playlist.firstIndex(where: { $0.id == episode.id }) else { return }
+        willRemovePlaylistItem?(episode.id, playlist.dropFirst(index + 1).first?.id)
+        var order = playlist
+        order.remove(at: index)
+        var pick = nextPick?.id == episode.id ? nil : nextPick
+        if let saved = pick, let original = saved.originalIndex,
+           let removed = normalQueue.firstIndex(where: { $0.id == episode.id }), removed < original {
+            pick = .init(id: saved.id, originalIndex: original - 1)
+        }
+        await applyQueue(order, pick: pick, removing: episode.id).value
     }
 
     func togglePlaylist(_ episode: Episode) async {
-        guard changingPlaylist.insert(episode.id).inserted else { return }
-        defer { changingPlaylist.remove(episode.id) }
-        do {
-            if playlistIDs.contains(episode.id) {
-                try await archive.removeItem(episode.id, from: .playlist)
-                playlistIDs.remove(episode.id)
-                playlist.removeAll { $0.id == episode.id }
-            } else {
-                try await archive.insertItem(episode, in: .playlist)
-                playlistIDs.insert(episode.id)
-                playlist.append(episode)
-            }
-        } catch { message = "Couldn’t save your playlist." }
+        guard collectionsReady else { return }
+        if playlistIDs.contains(episode.id) { await removeFromPlaylist(episode) }
+        else { await applyQueue(playlist + [episode], pick: nextPick, adding: episode).value }
     }
 
     func toggle(_ url: URL, title: String, episodes: [Episode], validators: FeedValidators = FeedValidators()) async {
@@ -278,12 +349,15 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
         } catch { message = error.localizedDescription }
     }
 
-    func download(_ episode: Episode) async {
-        guard isLoaded, !savedIDs.contains(episode.id), busy.insert(episode.id).inserted else { return }
+    private(set) var failedDownloads = Set<URL>()
+
+    @discardableResult func download(_ episode: Episode, replacing: Bool = false) async -> Bool {
+        guard isLoaded, replacing || !savedIDs.contains(episode.id), busy.insert(episode.id).inserted else { return false }
         defer { busy.remove(episode.id) }
         do {
             let (temp, response) = try await URLSession.shared.download(from: episode.url)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw URLError(.badServerResponse) }
+            try await Downloads.validate(temp, response: response, original: episode.url)
             var item = episode
             item.firstSeen = item.firstSeen ?? .now
             // Record the destination first. On restart the normal library check keeps
@@ -295,10 +369,17 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
                 if inserted > 0 { try await archive.removeItem(item.id, from: .downloads) }
                 throw error
             }
-            savedIDs.insert(episode.id)
-            saved.insert(item, at: 0)
-            indexDownload(item)
-        } catch { message = "Couldn’t download “\(episode.title)”. Try again." }
+            if savedIDs.insert(episode.id).inserted {
+                saved.insert(item, at: 0)
+                indexDownload(item)
+            }
+            failedDownloads.remove(episode.id)
+            return true
+        } catch {
+            failedDownloads.insert(episode.id)
+            message = "Couldn’t download “\(episode.title)”. Try again."
+            return false
+        }
     }
 
     func remove(_ episode: Episode) async {

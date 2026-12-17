@@ -23,3 +23,7 @@ Use the same unplugged physical iPhone and an episode longer than one hour. Star
 On the iPhone 18 Pro simulator, two manual localhost stream starts reached AVPlayer’s playing state in 173 and 170 ms. Two local starts took 31 and 22 ms. A separate automatic transition to a streamed episode took 68 ms. These are individual smoke-test observations, not physical-device audio or energy measurements.
 
 After a pause and process termination, resuming from the mini player advanced to the next playlist item at the natural end. A downloaded episode played while the fixture server rejected traffic, with zero new requests to that server. Cutting a running stream and returning HTTP 503 for new requests exposed Retry within about 15 seconds. After service returned, playback resumed on the same episode and the slider advanced from roughly 0:04 to 0:08.
+
+## TestFlight regression check
+
+Run `Scripts/archive-testflight.sh -archivePath /path/to/Lightpod.xcarchive` to run the local queue and playback regressions before creating an iOS archive. A failed test stops this command before archiving. To run the checks alone, use `Scripts/check-ios-regressions.sh`. The checks use temporary, silent audio fixtures and a separate SQLite library on the Mac.

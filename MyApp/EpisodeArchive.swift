@@ -83,6 +83,7 @@ actor EpisodeArchive {
             payload TEXT NOT NULL, UNIQUE(collection,audio));
         CREATE INDEX IF NOT EXISTS collection_order ON collection_items(collection,ordinal);
         CREATE TABLE IF NOT EXISTS legacy_recovery(source TEXT PRIMARY KEY, original BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS next_pick(slot INTEGER PRIMARY KEY CHECK(slot=1), audio TEXT NOT NULL, originalIndex INTEGER);
         CREATE TABLE IF NOT EXISTS migration(version INTEGER PRIMARY KEY);
         """
         guard sqlite3_exec(pointer, schema, nil, nil, nil) == SQLITE_OK else {
@@ -167,9 +168,38 @@ actor EpisodeArchive {
         return result
     }
 
-    func orderPlaylist(_ ids: [URL]) throws {
+    nonisolated struct NextPick: Equatable {
+        let id: URL
+        let originalIndex: Int?
+    }
+
+    func nextPick(legacy: String? = nil) throws -> NextPick? {
+        let db = try database()
+        if let legacy {
+            try transaction(db) {
+                guard try !Statement(db, "SELECT 1 FROM migration WHERE version=4").step() else { return }
+                let insert = try Statement(db, "INSERT OR IGNORE INTO next_pick SELECT 1,audio,NULL FROM collection_items WHERE collection='playlist' AND audio=?")
+                try insert.bind([legacy])
+                try insert.step()
+                try Statement(db, "INSERT INTO migration VALUES(4)").step()
+            }
+        }
+        let query = try Statement(db, "SELECT audio,originalIndex FROM next_pick WHERE slot=1")
+        guard try query.step(), let text = query.text(0), let url = URL(string: text) else { return nil }
+        return NextPick(id: url, originalIndex: query.text(1).flatMap(Int.init))
+    }
+
+    func saveQueue(_ ids: [URL], pick: NextPick?, adding: Episode?, removing: URL?) throws {
         let db = try database()
         try transaction(db) {
+            if let adding { try insertItem(adding, in: .playlist) }
+            if let removing { try removeItem(removing, from: .playlist) }
+            try Statement(db, "DELETE FROM next_pick").step()
+            if let pick {
+                let insert = try Statement(db, "INSERT INTO next_pick VALUES(1,?,?)")
+                try insert.bind([pick.id.absoluteString, pick.originalIndex.map(String.init)])
+                try insert.step()
+            }
             let query = try Statement(db, "SELECT audio,ordinal FROM collection_items WHERE collection='playlist' ORDER BY ordinal")
             var slots: [Int64] = []
             var originals: [String: Int64] = [:]
@@ -228,6 +258,20 @@ actor EpisodeArchive {
             try Statement(db, "INSERT INTO migration VALUES(2)").step()
         }
         for key in ["position", "episodePositions", "listenedEpisodes"] { defaults.removeObject(forKey: key) }
+    }
+
+    func resumePositions(for ids: [URL]) throws -> [URL: Double] {
+        guard !ids.isEmpty else { return [:] }
+        let parameters = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        let query = try Statement(database(), "SELECT audio,position FROM history WHERE audio IN (\(parameters)) AND position>0")
+        try query.bind(ids.map(\.absoluteString))
+        var result: [URL: Double] = [:]
+        while try query.step() {
+            if let text = query.text(0), let url = URL(string: text) {
+                result[url] = sqlite3_column_double(query.handle, 1)
+            }
+        }
+        return result
     }
 
     func position(_ url: URL) throws -> Double {

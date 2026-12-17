@@ -19,6 +19,12 @@
     "Back 15 seconds" : {
 
     },
+    "Cancel" : {
+
+    },
+    "Cancel play next" : {
+
+    },
     "Cancel timer" : {
 
     },
@@ -49,6 +55,9 @@
     "Download" : {
 
     },
+    "Download again" : {
+
+    },
     "Download episode" : {
 
     },
@@ -59,6 +68,9 @@
 
     },
     "Downloads" : {
+
+    },
+    "Downloads (%lld)" : {
 
     },
     "End of episode" : {
@@ -77,6 +89,9 @@
 
     },
     "Forward 15 seconds" : {
+
+    },
+    "Gevolgd" : {
 
     },
     "In playlist" : {
@@ -106,6 +121,9 @@
     "Pauses this episode." : {
 
     },
+    "Play next" : {
+
+    },
     "Playback position" : {
 
     },
@@ -121,6 +139,9 @@
     "Podcast name or RSS link" : {
 
     },
+    "Pull to refresh" : {
+
+    },
     "Remove" : {
 
     },
@@ -130,10 +151,19 @@
     "Remove from playlist" : {
 
     },
+    "Resume" : {
+
+    },
+    "Resume · %lld min in" : {
+
+    },
     "Resume playback" : {
 
     },
     "Retry" : {
+
+    },
+    "Retry download" : {
 
     },
     "Search" : {
@@ -166,10 +196,16 @@
     "Stop refreshing" : {
 
     },
+    "Stops after this episode" : {
+
+    },
     "Stops at %@" : {
 
     },
     "Stops at the end of this episode" : {
+
+    },
+    "Stream episode" : {
 
     },
     "Swipe left on an episode to add it to your playlist." : {
@@ -179,6 +215,9 @@
 
     },
     "Unfollow" : {
+
+    },
+    "Up next: %@" : {
 
     },
     "You’re not following any podcasts yet." : {

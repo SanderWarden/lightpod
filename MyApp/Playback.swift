@@ -59,14 +59,16 @@ import os
         let episode: Episode
         let source: Source
     }
-    private var source: Source?
+    private(set) var source: Source?
     private weak var library: Library?
     private var preview: [Episode] = []
     private let sessionStore = DispatchQueue(label: "Lightpod.playback-storage", qos: .utility)
     private var stallTask: Task<Void, Never>?
     private var advanceTask: Task<Void, Never>?
-    private let player = AVPlayer()
+    private let player: AVPlayer
     private(set) var historyVersion = 0
+    private var nextAfterRemoval: URL?
+    private(set) var resumePositions: [URL: Double] = [:]
     private var lastMarked: URL?
     private(set) var remainingMinutes: Int?
     private(set) var durationSeconds: Double?
@@ -94,7 +96,8 @@ import os
     private var seekRequest: UUID?
     private var requestedPosition: Double?
     private var restored = false
-    private let history = EpisodeArchive()
+    private let history: EpisodeArchive
+    private let defaults: UserDefaults
     private var historyTask: Task<Void, Never>?
     private var historyReady = false
     private var offsetReady = false
@@ -103,8 +106,10 @@ import os
     private var offset: Double
     private var resumeAfterInterruption = false
 
-    init() {
-        let defaults = UserDefaults.standard
+    init(player: AVPlayer = AVPlayer(), history: EpisodeArchive = EpisodeArchive(), defaults: UserDefaults = .standard) {
+        self.player = player
+        self.history = history
+        self.defaults = defaults
         episode = defaults.data(forKey: "episode").flatMap { try? JSONDecoder().decode(Episode.self, from: $0) }
         if let data = defaults.data(forKey: "playbackSession"),
            let session = try? JSONDecoder().decode(Session.self, from: data) {
@@ -115,9 +120,10 @@ import os
         let last = episode?.id
         historyTask = Task { [weak self, history] in
             do {
-                try await history.restoreHistory(defaults: .standard, last: last)
+                try await history.restoreHistory(defaults: defaults, last: last)
                 self?.historyVersion += 1
                 self?.historyReady = true
+
             } catch { self?.message = "Couldn’t open your listening history." }
         }
         restoreOffset()
@@ -141,7 +147,12 @@ import os
         command(center.skipBackwardCommand) { $0.rewind() }
         observe(AVPlayerItem.didPlayToEndTimeNotification) { model, note in
             guard let item = note.object as? AVPlayerItem, item === model.player.currentItem else { return }
-            if let finished = model.episode { model.removeFromRecent(finished) }
+            guard let finished = model.episode else { return }
+            let playlistNext = model.source == .playlist ? model.playlistSuccessor(after: finished) : nil
+            model.removeFromRecent(finished)
+            if let library = model.library {
+                Task { await library.removeFromPlaylist(finished) }
+            }
             let continuing = model.sleepTimer != .episodeEnd && model.source != nil
             model.stopPlayback(keepSession: continuing)
             model.offset = 0
@@ -154,7 +165,12 @@ import os
             guard let source = model.source, let current = model.episode else { return }
             model.advanceTask = Task { [weak model] in
                 do {
-                    let next = try await model?.successor(after: current, from: source)
+                    if let queued = model?.queuedNext {
+                        guard !Task.isCancelled else { return }
+                        model?.select(queued, from: .playlist)
+                        return
+                    }
+                    let next = source == .playlist ? playlistNext : try await model?.successor(after: current, from: source)
                     guard !Task.isCancelled else { return }
                     guard let next, next.id != current.id else {
                         model?.pause()
@@ -216,8 +232,86 @@ import os
         }
     }
 
+    private var positionOrder: [URL] = []
+    private func cachePosition(_ seconds: Double, for id: URL) {
+        if resumePositions[id] == nil {
+            if positionOrder.count >= 512 {
+                if positionOrder.first == episode?.id { positionOrder.append(positionOrder.removeFirst()) }
+                resumePositions.removeValue(forKey: positionOrder.removeFirst())
+            }
+            positionOrder.append(id)
+        }
+        resumePositions[id] = seconds
+    }
+
+    private var pendingPositions = Set<URL>()
+    private var positionRead: Task<Void, Never>?
+
+    func requestPosition(for id: URL) {
+        guard resumePositions[id] == nil else { return }
+        pendingPositions.insert(id)
+        guard positionRead == nil else { return }
+        let precedingHistory = historyTask
+        positionRead = Task {
+            await precedingHistory?.value
+            await Task.yield()
+            defer { positionRead = nil }
+            while !pendingPositions.isEmpty {
+                let ids = Array(pendingPositions.prefix(100))
+                pendingPositions.subtract(ids)
+                guard let positions = try? await history.resumePositions(for: ids) else { continue }
+                for id in ids where resumePositions[id] == nil {
+                    cachePosition(positions[id] ?? 0, for: id)
+                }
+            }
+        }
+    }
+
+    private(set) var localFileFailed = false
+    private var streamInstead = false
+
+    func streamEpisode() {
+        streamInstead = true
+        play()
+    }
+
+    func downloadAgain() async {
+        guard let episode, let library else { return }
+        let current = selection
+        if await library.download(episode, replacing: true), selection == current, localFileFailed, !active {
+            streamInstead = false
+            play()
+        }
+    }
+
+    var queuedNextID: URL? { library?.nextPick?.id }
+    var playlistAnchor: URL? { source == .playlist ? episode?.id : nil }
+
+    func playNext(_ chosen: Episode) async {
+        guard chosen.id != episode?.id else { return }
+        await library?.prioritize(chosen, after: playlistAnchor)
+    }
+
+    private var queuedNext: Episode? {
+        guard let queuedNextID else { return nil }
+        return library?.playlist.first { $0.id == queuedNextID }
+    }
+
+    func upcomingEpisode() async -> Episode? {
+        if let queuedNext { return queuedNext }
+        guard let episode, let source else { return nil }
+        return try? await successor(after: episode, from: source)
+    }
+
     func attach(_ library: Library) {
         self.library = library
+        library.willRemovePlaylistItem = { [weak self] removed, next in
+            guard let self else { return }
+            guard self.source == .playlist else { return }
+            if self.episode?.id == removed || self.nextAfterRemoval == removed {
+                self.nextAfterRemoval = next
+            }
+        }
     }
 
     func selectPreview(_ episode: Episode, episodes: [Episode]) {
@@ -240,10 +334,18 @@ import os
         try JSONDecoder().decode([Episode].self, from: Data(contentsOf: previewFile(token)))
     }
 
+    private func playlistSuccessor(after current: Episode) -> Episode? {
+        guard let library else { return nil }
+        if library.playlistIDs.contains(current.id) {
+            return Self.successor(of: current, in: library.playlist)
+        }
+        return library.playlist.first { $0.id == nextAfterRemoval }
+    }
+
     private func successor(after current: Episode, from source: Source) async throws -> Episode? {
         guard let library else { return nil }
         switch source {
-        case .playlist: return Self.successor(of: current, in: library.playlist)
+        case .playlist: return playlistSuccessor(after: current)
         case .downloads: return Self.successor(of: current, in: library.saved)
         case let .downloadedShow(feed, name):
             return Self.successor(of: current, in: library.downloads(for: feed, name: name, episodes: [current]))
@@ -270,10 +372,14 @@ import os
     }
 
     private func select(_ next: Episode, from newSource: Source, interval: OSSignpostIntervalState?, snapshot: [Episode]?) {
+        if queuedNextID == next.id { library?.clearPick(restoreOrder: false) }
         let changed = newSource != source || episode?.id != next.id
+        if changed { nextAfterRemoval = nil }
         source = newSource
         if !newSource.isPreview { preview.removeAll() }
         if next.id != episode?.id {
+            streamInstead = false
+            localFileFailed = false
             if sleepTimer == .episodeEnd { cancelSleepTimer() }
             stopPlayback(keepSession: true)
             unload()
@@ -284,9 +390,8 @@ import os
         guard changed else { return }
         let session = Session(episode: next, source: newSource)
         // Publish the session only after its snapshot exists. FIFO ordering keeps rapid taps in order.
-        sessionStore.async { [weak self] in
+        sessionStore.async { [weak self, defaults] in
             do {
-                let defaults = UserDefaults.standard
                 let previous = defaults.data(forKey: "playbackSession").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
                 if let snapshot, case let .preview(token) = session.source, previous?.source != session.source {
                     try JSONEncoder().encode(snapshot).write(to: Self.previewFile(token), options: .atomic)
@@ -348,11 +453,20 @@ import os
         offsetReady = false
         offset = 0
         guard let episode else { return }
+        if historyReady, let cached = resumePositions[episode.id], cached.isFinite, cached >= 0 {
+            offset = cached
+            savedOffset = cached
+            offsetReady = true
+            return
+        }
         enqueueHistory { [weak self] archive in
             guard let self, self.selection == current else { return }
             var position = 0.0
             if self.historyReady {
-                do { position = try await archive.position(episode.id) }
+                do {
+                    position = try await archive.position(episode.id)
+                    if self.selection == current { self.cachePosition(position, for: episode.id) }
+                }
                 catch { self.message = "Couldn’t restore your listening position." }
             }
             guard self.selection == current else { return }
@@ -408,6 +522,7 @@ import os
             return
         }
         playbackFailed = false
+        localFileFailed = false
         startInterval = interval
         active = true
         configureTimeObserver()
@@ -458,7 +573,7 @@ import os
             else { restoreIfReady(item) }
         } else {
             let local = Downloads.location(episode.url)
-            let url = FileManager.default.fileExists(atPath: local.path) ? local : episode.url
+            let url = !streamInstead && FileManager.default.fileExists(atPath: local.path) ? local : episode.url
             let item = AVPlayerItem(url: url)
             item.canUseNetworkResourcesForLiveStreamingWhilePaused = false
             player.replaceCurrentItem(with: item)
@@ -532,15 +647,17 @@ import os
 
     private func fail() {
         endStartupInterval("failed")
+        localFileFailed = (player.currentItem?.asset as? AVURLAsset)?.url.isFileURL == true
         playbackFailed = true
         pause()
         unload()
-        message = "Couldn’t play this episode. Check your connection and try again."
+        message = localFileFailed ? "Couldn’t play the downloaded file." : "Couldn’t play this episode. Check your connection and try again."
     }
 
     func save() {
         let seconds = player.currentTime().seconds
-        if seekRequest == nil && restored && seconds.isFinite { offset = max(0, seconds) }
+        if seekRequest != nil, let requestedPosition { offset = requestedPosition }
+        else if restored && seconds.isFinite { offset = max(0, seconds) }
         storeOffset()
     }
 
@@ -548,10 +665,17 @@ import os
         guard offsetReady, let episode, savedOffset != offset else { return }
         let position = offset
         savedOffset = position
+        cachePosition(position, for: episode.id)
         enqueueHistory { [weak self] archive in
-            do { try await archive.savePosition(position, for: episode.id) }
+            do {
+                try await archive.savePosition(position, for: episode.id)
+            }
             catch {
-                if self?.episode?.id == episode.id { self?.savedOffset = -.infinity }
+                if let self, self.resumePositions[episode.id] == position {
+                    self.resumePositions.removeValue(forKey: episode.id)
+                    self.positionOrder.removeAll { $0 == episode.id }
+                    if self.episode?.id == episode.id { self.savedOffset = -.infinity }
+                }
                 throw error
             }
         }

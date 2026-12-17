@@ -10,6 +10,8 @@ struct ContentView: View {
 
     private enum Destination: Hashable { case episodes, podcasts, playlist }
     @State private var destination: Destination = .episodes
+    @State private var requestedShow: Episode?
+    @State private var onlyDownloads = false
     @State private var playerOpen = false
 
     var body: some View {
@@ -55,7 +57,11 @@ struct ContentView: View {
             .background(.black)
         }
         .sheet(isPresented: $playerOpen) {
-            PlayerSheet(playback: playback, library: library)
+            PlayerSheet(playback: playback, library: library) { episode in
+                playerOpen = false
+                destination = .podcasts
+                requestedShow = episode
+            }
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 16, coordinateSpace: .global)
@@ -67,6 +73,7 @@ struct ContentView: View {
                 },
             isEnabled: searching
         )
+        .onChange(of: library.saved.isEmpty) { _, empty in if empty { onlyDownloads = false } }
         .onChange(of: destination) { _, _ in searching = false }
         .task { playback.attach(library); await library.loadIfNeeded() }
         .onChange(of: phase, initial: true) { _, value in
@@ -87,19 +94,30 @@ struct ContentView: View {
             if destination == .playlist && library.playlist.count > 1 {
                 EditButton().environment(\.editMode, $playlistEditMode)
             }
-            if destination == .episodes {
-                let enabled = library.refreshing || !library.follows.isEmpty
+            if destination == .episodes && !library.saved.isEmpty {
+                Button {
+                    onlyDownloads.toggle()
+                } label: {
+                    Text("Downloads (\(library.saved.count))")
+                        .font(.caption)
+                        .foregroundStyle(onlyDownloads ? Color.lightpodAccent : Color.metaGray)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(onlyDownloads ? .isSelected : [])
+            }
+            if destination == .episodes && (library.refreshing || !library.follows.isEmpty) {
                 Button {
                     library.toggleRefresh()
                 } label: {
-                    Image(systemName: library.refreshing ? "stop.fill" : "arrow.clockwise")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(enabled ? Color.white : Color.metaGray)
-                        .frame(width: 44, height: 44)
+                    Text(library.refreshing ? "Cancel" : "Pull to refresh")
+                        .font(.caption)
+                        .foregroundStyle(Color.metaGray)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!enabled)
                 .accessibilityLabel(library.refreshing ? "Stop refreshing" : "Check for new episodes")
                 .help(library.refreshing ? "Stop refreshing" : "Check for new episodes")
             }
@@ -150,7 +168,7 @@ struct ContentView: View {
                       displayed.elementsEqual(library.playlist, by: { $0.id == $1.id }) else { return }
                 var ordered = library.playlist
                 ordered.move(fromOffsets: offsets, toOffset: destination)
-                library.reorderPlaylist(ordered)
+                library.reorderPlaylist(ordered, after: playback.playlistAnchor)
             }
         }
         .environment(\.editMode, $playlistEditMode)
@@ -190,11 +208,11 @@ struct ContentView: View {
     }
 
     private var episodes: some View {
-        EpisodesList(library: library, playback: playback, date: listDate) { addPodcastsInvitation }
+        EpisodesList(library: library, playback: playback, date: listDate, onlyDownloads: onlyDownloads) { addPodcastsInvitation }
     }
 
     private var podcasts: some View {
-        CatalogView(library: library, playback: playback, initial: nil, embedded: true, searching: $searching)
+        CatalogView(library: library, playback: playback, requestedShow: $requestedShow, embedded: true, searching: $searching)
     }
 }
 
@@ -202,6 +220,7 @@ private struct EpisodesList<Invitation: View>: View {
     let library: Library
     let playback: Playback
     let date: Date
+    let onlyDownloads: Bool
     @ViewBuilder let invitation: () -> Invitation
     @State private var rows: [Episode] = []
     @State private var more = false
@@ -222,18 +241,14 @@ private struct EpisodesList<Invitation: View>: View {
     var body: some View {
         let query = currentQuery
         List {
+            if !onlyDownloads {
             if library.isLoaded && library.follows.isEmpty {
                 if !library.saved.isEmpty { invitation() }
             } else {
                 if library.isLoaded {
                     ForEach(rows) { episode in
-                        EpisodeRow(removeRecent: {
-                            guard let index = rows.firstIndex(where: { $0.id == episode.id }) else { return }
-                            rows.remove(at: index)
-                            playback.removeFromRecent(episode)
-                        }, playback: playback, episode: episode, library: library) { selected in
-                            playback.select(selected, from: .recent)
-                        }
+                        RecentEpisodeRow(episode: episode, library: library, playback: playback, rows: $rows)
+                            .equatable()
                     }
                     if more {
                         Button("Show More Episodes") {
@@ -254,6 +269,7 @@ private struct EpisodesList<Invitation: View>: View {
                             .listRowSeparator(.hidden)
                     }
                 } else { ProgressView("Loading library…") }
+            }
             }
             let downloads = library.saved
             if !downloads.isEmpty {
@@ -300,18 +316,40 @@ private struct EpisodesList<Invitation: View>: View {
 
     private func load(_ query: Query, after cursor: Episode?) async {
         do {
-            let result = try await library.archive.recent(now: query.date, limit: 51, after: cursor)
+            let count = cursor == nil ? max(50, rows.count) : 50
+            let result = try await library.archive.recent(now: query.date, limit: count + 1, after: cursor)
             try Task.checkCancellation()
             guard currentQuery == query, playback.pendingDismissals.isEmpty else { return }
-            let visible = Array(result.prefix(50))
+            let visible = Array(result.prefix(count))
             if let cursor {
                 guard rows.last?.id == cursor.id else { return }
                 rows.append(contentsOf: visible)
-            } else {
+            } else if rows != visible {
                 rows = visible
             }
-            more = result.count > 50
+            more = result.count > count
         } catch { if !Task.isCancelled { library.message = error.localizedDescription } }
+    }
+}
+
+private struct RecentEpisodeRow: View, Equatable {
+    let episode: Episode
+    let library: Library
+    let playback: Playback
+    @Binding var rows: [Episode]
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.episode == rhs.episode && lhs.library === rhs.library && lhs.playback === rhs.playback
+    }
+
+    var body: some View {
+        EpisodeRow(removeRecent: {
+            guard let index = rows.firstIndex(where: { $0.id == episode.id }) else { return }
+            rows.remove(at: index)
+            playback.removeFromRecent(episode)
+        }, playback: playback, episode: episode, library: library) { selected in
+            playback.select(selected, from: .recent)
+        }
     }
 }
 
@@ -405,6 +443,14 @@ private struct EpisodeRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onAppear { playback.requestPosition(for: episode.id) }
+        .contextMenu {
+            if !isCurrent {
+                Button("Play next", systemImage: "text.insert") {
+                    Task { await playback.playNext(episode) }
+                }
+            }
+        }
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
         .swipeActions(edge: .trailing, allowsFullSwipe: removeRecent != nil || inPlaylist || (downloadList && saved)) {
             if inPlaylist {
@@ -424,7 +470,7 @@ private struct EpisodeRow: View {
                 .tint(Color.barBorder)
             } else {
                 Button { Task { await library.download(episode) } } label: {
-                    Label("Download", systemImage: "arrow.down.to.line")
+                    Label(library.failedDownloads.contains(episode.id) ? "Retry download" : "Download", systemImage: "arrow.down.to.line")
                 }
                 .tint(Color.lightpodAccent)
                 .disabled(!library.isLoaded || busy)
@@ -444,8 +490,11 @@ private struct EpisodeRow: View {
     private var details: String {
         var parts: [String] = []
         if !podcastDetail { parts.append(episode.show) }
-        if isCurrent, let minutes = playback.remainingMinutes {
+        if isActive, let minutes = playback.remainingMinutes {
             parts.append(String(localized: "\(minutes) min remaining"))
+        } else if let position = playback.resumePositions[episode.id], position > 0,
+                  let minutes = Int(exactly: floor(position / 60)) {
+            parts.append(minutes == 0 ? String(localized: "Resume") : String(localized: "Resume · \(minutes) min in"))
         } else if let date = episode.published {
             parts.append(podcastDetail
                 ? date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en")))
@@ -467,7 +516,7 @@ private func shortEpisodeDate(_ date: Date) -> String {
 private struct CatalogView: View {
     let library: Library
     let playback: Playback
-    let initial: FollowedPodcast?
+    @Binding var requestedShow: Episode?
     var embedded = false
     @FocusState.Binding var searching: Bool
     @State private var moreEpisodes = false
@@ -477,6 +526,32 @@ private struct CatalogView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var shows: [Show] = []
+    @State private var previousShows: [Show] = []
+
+    private struct Suggestion: Identifiable {
+        let id: URL
+        let title: String
+    }
+
+    private var suggestions: [Suggestion] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard searching, !term.isEmpty, !isFeedQuery else { return [] }
+        var result: [Suggestion] = []
+        func add(_ url: URL, _ title: String) {
+            if title.localizedCaseInsensitiveContains(term), !result.contains(where: { $0.id == url }) {
+                result.append(Suggestion(id: url, title: title))
+            }
+        }
+        for show in library.follows {
+            add(show.url, show.title)
+            if result.count == 3 { return result }
+        }
+        for show in previousShows {
+            if let url = show.feedUrl { add(url, show.collectionName) }
+            if result.count == 3 { break }
+        }
+        return result
+    }
     @State private var episodes: [Episode] = []
     @State private var feedTitle: String?
     @State private var message: String?
@@ -566,6 +641,18 @@ private struct CatalogView: View {
                                     Divider()
                                 }
                         } else {
+                            ForEach(suggestions) { show in
+                                Button {
+                                    searching = false
+                                    query = show.title
+                                    open(show.id, title: show.title)
+                                } label: {
+                                    Text(show.title)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
                             ForEach(shows) { show in
                                 Button {
                                     if let url = show.feedUrl { open(url, title: show.collectionName) }
@@ -622,7 +709,7 @@ private struct CatalogView: View {
                         if let feedTitle {
                             let title = episodes.first?.show ?? feedTitle
                             Text(title.isEmpty ? feedTitle : title)
-                                .font(.headline)
+                                .font(.title2.bold())
                                 .accessibilityAddTraits(.isHeader)
                                 .listRowSeparator(.hidden)
                         }
@@ -640,10 +727,6 @@ private struct CatalogView: View {
                                 .pickerStyle(.segmented)
                                 .listRowSeparator(.hidden)
                             }
-                            if !episodes.isEmpty {
-                                Text("Episodes").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                                    .listRowSeparator(.hidden)
-                            }
                             let filtered = downloadsOnly && !downloads.isEmpty
                             let displayed = filtered ? downloads : episodes
                             ForEach(displayed) { episode in
@@ -657,7 +740,10 @@ private struct CatalogView: View {
                                     }
                                 }
                             }
-                            if moreEpisodes, !downloadsOnly, let feedURL {
+                            .onChange(of: downloads.isEmpty) { _, empty in
+                                if empty { downloadsOnly = false }
+                            }
+                            if moreEpisodes, !filtered, let feedURL {
                                 Button("Show More Episodes") { loadPage(feedURL, after: episodes.last) }
                                     .font(.footnote.weight(.medium))
                                     .foregroundStyle(Color.lightpodAccent)
@@ -678,11 +764,17 @@ private struct CatalogView: View {
                                         let title = episodes.first?.show ?? feedTitle
                                         Task { await library.toggle(feedURL, title: title, episodes: episodes, validators: validators) }
                                     } label: {
-                                        Label(following ? "Unfollow" : "Follow", systemImage: following ? "checkmark" : "plus")
-                                            .labelStyle(.titleAndIcon)
+                                        if following {
+                                            Text("Gevolgd")
+                                                .foregroundStyle(Color.metaGray)
+                                        } else {
+                                            Label("Follow", systemImage: "plus")
+                                                .labelStyle(.titleAndIcon)
+                                        }
                                     }
                                     .buttonStyle(.borderedProminent)
-                                    .tint(Color.lightpodAccent)
+                                    .tint(following ? Color(white: 0.08) : Color.lightpodAccent)
+                                    .accessibilityLabel(following ? Text("Unfollow") : Text("Follow"))
                                 }
                             }
                         }
@@ -702,12 +794,11 @@ private struct CatalogView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            if let initial {
-                feedURL = initial.url
-                feedTitle = initial.title
-                loadPage(initial.url, after: nil)
-            }
+        .onChange(of: requestedShow?.id, initial: true) { _, _ in
+            guard let show = requestedShow, let url = show.feedURL else { return }
+            requestedShow = nil
+            searching = false
+            open(url, title: show.show)
         }
         .onChange(of: library.archiveVersion) { _, _ in
             guard let feedURL else { return }
@@ -749,6 +840,8 @@ private struct CatalogView: View {
             run {
                 let found = try await Catalog.search(term, country: country)
                 try Task.checkCancellation()
+                let ids = Set(found.map(\.id))
+                previousShows = Array((found + previousShows.filter { !ids.contains($0.id) }).prefix(100))
                 shows = found
                 if found.isEmpty { message = "No podcasts found." }
             }
@@ -852,7 +945,7 @@ private struct PlayerBar: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the player.")
                 if playback.playbackFailed {
-                    Button("Retry") { playback.play() }
+                    PlaybackRetry(playback: playback)
                         .buttonStyle(.plain)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.lightpodAccent)
@@ -912,9 +1005,61 @@ private struct ProgressLine: View {
 }
 
 /// The player sheet. Closing: the arrow, swiping down, or tapping beside it.
+private struct PlaybackRetry: View {
+    let playback: Playback
+
+    var body: some View {
+        if playback.localFileFailed {
+            Menu("Retry") {
+                Button("Download again") { Task { await playback.downloadAgain() } }
+                Button("Stream episode") { playback.streamEpisode() }
+            }
+        } else {
+            Button("Retry") { playback.play() }
+        }
+    }
+}
+
+private struct UpcomingEpisode: View {
+    let playback: Playback
+    let library: Library
+    @State private var next: Episode?
+
+    private struct Query: Equatable {
+        let current: URL?
+        let source: Playback.Source?
+        let queued: URL?
+        let playlist, downloads, archive, history: Int
+        let stopping: Bool
+    }
+
+    var body: some View {
+        let query = Query(current: playback.episode?.id, source: playback.source, queued: playback.queuedNextID,
+                          playlist: library.playlistVersion, downloads: library.savedVersion,
+                          archive: library.archiveVersion, history: playback.historyVersion,
+                          stopping: playback.sleepTimer == .episodeEnd)
+        VStack(alignment: .leading) {
+            if query.stopping { Text("Stops after this episode") }
+            else if let next, next.id == playback.queuedNextID {
+                Menu {
+                    Button("Cancel play next") { library.clearPick(restoreOrder: true) }
+                } label: { Text("Up next: \(next.title)").lineLimit(2) }
+            }
+            else if let next { Text("Up next: \(next.title)").lineLimit(2) }
+        }
+        .font(.caption)
+        .foregroundStyle(Color.metaGray)
+        .task(id: query) {
+            let item = query.stopping ? nil : await playback.upcomingEpisode()
+            if !Task.isCancelled { next = item }
+        }
+    }
+}
+
 private struct PlayerSheet: View {
     let playback: Playback
     let library: Library
+    var openShow: (Episode) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var notesOpen = false
@@ -951,7 +1096,9 @@ private struct PlayerSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(details(episode))
+                    Button { openShow(episode) } label: { Text(details(episode)) }
+                        .buttonStyle(.plain)
+                        .disabled(episode.feedURL == nil)
                         .font(.caption)
                         .foregroundStyle(Color.metaGray)
                     Text(episode.title)
@@ -982,6 +1129,8 @@ private struct PlayerSheet: View {
             }
             controls(episode)
                 .padding(.top, 10)
+            UpcomingEpisode(playback: playback, library: library)
+
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
@@ -999,7 +1148,7 @@ private struct PlayerSheet: View {
             SleepTimerMenu(playback: playback)
             Spacer(minLength: 0)
             if playback.playbackFailed {
-                Button("Retry") { playback.play() }
+                PlaybackRetry(playback: playback)
                     .buttonStyle(.plain)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Color.lightpodAccent)
@@ -1061,7 +1210,7 @@ private struct PlayerSheet: View {
                 }
             }
             Button { Task { await library.download(episode) } } label: {
-                Label("Download episode", systemImage: "arrow.down.to.line")
+                Label(library.failedDownloads.contains(episode.id) ? "Retry download" : "Download episode", systemImage: "arrow.down.to.line")
             }
             .disabled(!library.isLoaded || saved || busy)
             Button { Task { await library.remove(episode) } } label: {
