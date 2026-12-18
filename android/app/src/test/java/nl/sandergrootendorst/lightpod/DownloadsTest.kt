@@ -174,6 +174,34 @@ class DownloadsTest {
         assertEquals("geen halve bestanden achtergebleven", emptyList<String>(), leftovers())
     }
 
+    // Sinds iOS 7b86d24: naar rechts doorvegen zet de aflevering achteraan in de playlist en downloadt hem.
+
+    @Test
+    fun swipingRightAddsToThePlaylistAndDownloads() = runBlocking {
+        val library = library()
+        val first = episode(1)
+        library.startAddToPlaylistAndDownload(first).join()
+        assertEquals(listOf(first.id), library.playlist.map { it.id })
+        assertEquals(setOf(first.id), library.savedIDs)
+        assertArrayEquals(audio, downloads.location(first.url).readBytes())
+
+        library.startAddToPlaylistAndDownload(first).join()
+        assertEquals("niet dubbel in de playlist", listOf(first.id), library.playlist.map { it.id })
+        assertEquals(listOf(first.id), library.saved.map { it.id })
+    }
+
+    @Test
+    fun swipingRightDownloadsAnEpisodeAlreadyInThePlaylist() = runBlocking {
+        val library = library()
+        val first = episode(1)
+        val second = episode(2)
+        library.togglePlaylist(first)
+        library.togglePlaylist(second)
+        library.startAddToPlaylistAndDownload(first).join()
+        assertEquals("de volgorde blijft", listOf(first.id, second.id), library.playlist.map { it.id })
+        assertEquals(setOf(first.id), library.savedIDs)
+    }
+
     @Test
     fun aDownloadedEpisodeIsNotFetchedAgain() = runBlocking {
         val library = library()

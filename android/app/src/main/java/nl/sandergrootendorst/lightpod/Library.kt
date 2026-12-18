@@ -533,7 +533,23 @@ class Library(
     suspend fun togglePlaylist(episode: Episode) {
         if (!collectionsReady) return
         if (episode.id in playlistIDs) removeFromPlaylist(episode)
-        else applyQueue(playlist + episode, nextPick, adding = episode).join()
+        else addToPlaylist(episode)
+    }
+
+    /** Zet de aflevering achteraan in de playlist, als hij er nog niet in staat (addToPlaylist op iOS, sinds 66903e2). */
+    suspend fun addToPlaylist(episode: Episode) {
+        if (!collectionsReady || episode.id in playlistIDs) return
+        applyQueue(playlist + episode, nextPick, adding = episode).join()
+    }
+
+    /**
+     * Naar rechts doorvegen (addAndDownload in EpisodeSwipe op iOS, sinds 7b86d24): achteraan in de playlist en
+     * daarna downloaden, als hij in de playlist staat. Loopt in de bibliotheek zelf, zodat het doorgaat als de regel
+     * van het scherm verdwijnt.
+     */
+    fun startAddToPlaylistAndDownload(episode: Episode): Job = scope.launch {
+        addToPlaylist(episode)
+        if (episode.id in playlistIDs) download(episode)
     }
 
     /** Vegen in de playlist: "Remove from playlist" (sinds iOS 3704d72). */

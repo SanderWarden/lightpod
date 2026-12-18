@@ -7,10 +7,11 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | Geen grote titel en geen kaart bovenaan; de minispeler laat zien wat speelt. | Hetzelfde. | = | |
-| Zonder gevolgde podcasts én zonder downloads: "You’re not following any podcasts yet." en de knop "Add podcasts" naar Podcasts, midden in beeld (sinds `806eda2` niet meer als er downloads zijn). | Hetzelfde. | = | |
-| Lege tabbladen: één grijze melding met pictogram midden in beeld, op Episodes, Playlists en Shows (sinds `806eda2`). | Hetzelfde; de pictogrammen zijn de Android-tegenhangers van de tabbladpictogrammen en de antenne. | ≈ | |
+| Zonder gevolgde podcasts én zonder downloads: "+ Add podcasts" en "You’re not following any podcasts yet.", tikken opent Shows (sinds `806eda2` niet meer als er downloads zijn; sinds `66903e2` rustig, wit op 25%, met een bakje). | Hetzelfde. | = | |
+| Lege tabbladen: één melding met pictogram, wit op 25%, op 39% van de hoogte, op Episodes, Playlists en Shows (sinds `806eda2`; kleur sinds `66903e2`, hoogte sinds `7b86d24`). | Hetzelfde; de pictogrammen zijn de Android-tegenhangers van de tabbladpictogrammen en de antenne. | ≈ | |
+| Klok in de kop: "Recently played", de laatste tien afgespeelde afleveringen, nieuwste eerst; tikken speelt en sluit het blad (sinds `66903e2`). | Hetzelfde, als eigen blad zoals het afspeelblad (Done, tikken erboven, omlaag vegen aan de kop of de terugknop sluit het); de klok is de Android-tegenhanger. | ≈ | |
 | Recent Episodes: nieuwste eerst, 50 per keer, "Show More Episodes". | Hetzelfde. | = | |
-| Helemaal doorvegen: Dismiss in Recent Episodes, Remove bij downloads; meteen weg, zonder Undo (sinds `a2cdfa2`). | Hetzelfde. | = | |
+| Geen knoppen achter een regel. Doorvegen over minstens de halve breedte: naar rechts in de playlist en downloaden; naar links Dismiss in Recent Episodes, elders de download verwijderen (of zonder download uit de playlist). Meteen, zonder Undo en zonder dat de regel meeschuift (sinds `7b86d24`). | Hetzelfde; TalkBack biedt dezelfde acties aan. | = | |
 | Wegvegen wordt eerst bewaard; daarna laadt de lijst één keer opnieuw. Lukt bewaren niet, dan komt de aflevering terug met een melding (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
 | Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
@@ -20,13 +21,13 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
 | Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
 | Lukt het openen van de bibliotheek niet: de fout met Try again (sinds `f81db92`). Recent Episodes en Shows wachten niet op het nakijken van de downloads. | Hetzelfde. | = | |
-| Downloaden en verwijderen kan pas als de bibliotheek geladen is (sinds `f81db92`). | Hetzelfde; de knoppen zijn tot dan grijs. | = | |
+| Downloaden en verwijderen kan pas als de bibliotheek geladen is (sinds `f81db92`). | Hetzelfde; naar rechts vegen doet tot dan niets, en de knoppen in het afspeelblad zijn grijs. | = | |
 
 ## Podcasts
 
 | iOS | Android | | ✓ |
 |---|---|---|---|
-| Zoekveld voor naam of RSS-link; zoeken via Apple, land NL, hooguit 25. | Hetzelfde. | = | |
+| Zoekveld voor naam of RSS-link; zoeken via Apple, land NL, hooguit 25. Het land en "Search" zijn grijze tekst (sinds `66903e2`). | Hetzelfde. | = | |
 | Lijst met gevolgde podcasts, zonder kop "Following" (sinds `6c698b5`), met uitleg als die leeg is. | Hetzelfde. | = | |
 | Tijdens het typen hooguit drie suggesties: gevolgde podcasts, dan eerdere zoekresultaten (sinds `b29ff40`). | Hetzelfde. | = | |
 | Zoeken en een podcast openen geven het na 20 seconden op: "The server took too long to respond. Try again." (sinds `f81db92`). | Hetzelfde. | = | |
@@ -41,7 +42,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 |---|---|---|---|
 | Volgorde van toevoegen. | Hetzelfde. | = | |
 | Edit (vanaf twee): slepen in een andere volgorde, bewaard (sinds `3704d72`). | Hetzelfde, met een greep rechts; TalkBack heeft Move up en Move down. | = | |
-| Vegen: Remove from playlist, helemaal doorvegen haalt eruit. | Hetzelfde. | = | |
+| Naar links doorvegen haalt uit de playlist; in Edit kun je niet vegen (sinds `7b86d24`). | Hetzelfde. | = | |
 | Slepen telt niet als de playlist intussen veranderde (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
 | "Play next": direct na wat er speelt, één tegelijk, "Cancel play next" zet terug (sinds `b29ff40`). | Hetzelfde. | = | |

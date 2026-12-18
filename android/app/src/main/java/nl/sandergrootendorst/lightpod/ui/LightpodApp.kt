@@ -137,6 +137,10 @@ fun LightpodApp(library: Library, playback: Playback) {
         val showsPlayer = playerOpen && playback.episode != null
         BackHandler(enabled = showsPlayer) { playerOpen = false }
 
+        // "Recently played" (sinds iOS 66903e2): een blad over alles heen; de terugknop sluit het eerst.
+        var recentPlaysOpen by rememberSaveable { mutableStateOf(false) }
+        BackHandler(enabled = recentPlaysOpen) { recentPlaysOpen = false }
+
         Box(
             Modifier
                 .fillMaxSize()
@@ -163,6 +167,7 @@ fun LightpodApp(library: Library, playback: Playback) {
                             onEdit = { playlistEditing = !playlistEditing },
                             onlyDownloads = onlyDownloads,
                             onToggleDownloads = { onlyDownloads = !onlyDownloads },
+                            onRecentlyPlayed = { recentPlaysOpen = true },
                         )
                     }
                     Box(
@@ -217,13 +222,16 @@ fun LightpodApp(library: Library, playback: Playback) {
                     catalog.open(feed, episode.show)
                 })
             }
+            if (recentPlaysOpen) {
+                RecentlyPlayedSheet(playback, library, onClose = { recentPlaysOpen = false })
+            }
         }
     }
 }
 
 /**
- * De kop bovenaan: de naam van het tabblad, op Episodes "Downloads (n)" en de knop om te verversen of te stoppen,
- * en op Playlists vanaf twee afleveringen Edit/Done ([editing] is dan niet null).
+ * De kop bovenaan: de naam van het tabblad, op Episodes de klok voor "Recently played", "Downloads (n)" en de knop
+ * om te verversen of te stoppen, en op Playlists vanaf twee afleveringen Edit/Done ([editing] is dan niet null).
  */
 @Composable
 private fun Header(
@@ -233,6 +241,7 @@ private fun Header(
     onEdit: () -> Unit,
     onlyDownloads: Boolean,
     onToggleDownloads: () -> Unit,
+    onRecentlyPlayed: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp),
@@ -253,6 +262,19 @@ private fun Header(
                     fontSize = 17.sp,
                     fontWeight = if (editing) FontWeight.SemiBold else FontWeight.Normal,
                 )
+            }
+        }
+        // Sinds iOS 66903e2: een kleine grijze klok opent "Recently played".
+        if (destination == Destination.Episodes) {
+            val label = stringResource(R.string.recently_played)
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = onRecentlyPlayed)
+                    .semantics { contentDescription = label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(LightpodIcons.History, contentDescription = null, tint = MetaGray, modifier = Modifier.size(14.dp))
             }
         }
         // Sinds iOS b29ff40: "Downloads (n)" zet de lijst op alleen downloads; aan is mint.

@@ -137,10 +137,25 @@ class PlaybackTest {
         player.sound()
         playback.awaitHistory()
         assertEquals(1, playback.historyVersion)
-        assertFalse("al beluisterd", archive.markHeard(first.url))
+        assertFalse("al beluisterd", archive.markHeard(first))
         player.sound()
         playback.awaitHistory()
         assertEquals(1, playback.historyVersion)
+    }
+
+    // Sinds iOS 66903e2: elke aflevering die begint te spelen komt bovenaan in "Recently played".
+
+    @Test
+    fun startingSoundPutsTheEpisodeInRecentlyPlayed() = runBlocking {
+        val playback = playback()
+        playback.choose(first)
+        assertEquals(0, playback.recentPlaysVersion)
+        assertEquals(emptyList<Episode>(), archive.recentlyPlayed())
+        player.sound()
+        playback.awaitHistory()
+        assertEquals(1, playback.recentPlaysVersion)
+        assertEquals(listOf(first.title), archive.recentlyPlayed().map { it.title })
+        playback.pause()
     }
 
     @Test

@@ -275,135 +275,137 @@ fun CatalogScreen(library: Library, state: CatalogState, playback: Playback) {
         library.downloads(feedURL, state.episodes.firstOrNull()?.show ?: feedTitle, state.episodes).isNotEmpty()
     LaunchedEffect(hasDownloads) { if (!hasDownloads) state.downloadsOnly = false }
 
-    Column(Modifier.fillMaxSize()) {
-        if (feedURL != null && feedTitle != null) {
-            // De navigatiebalk van de podcastpagina: Terug links, Follow/Unfollow rechts (zoals de toolbar op iOS).
-            val title = state.episodes.firstOrNull()?.show ?: feedTitle
-            val following = library.follows.any { it.url == feedURL }
-            PodcastBar(
-                following = following,
-                showsFollow = following || state.episodes.isNotEmpty(),
-                onBack = state::back,
-                onFollow = { state.toggleFollow(feedURL, title) },
-            )
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (feedTitle != null) {
-                    item {
-                        val title = state.episodes.firstOrNull()?.show ?: feedTitle
-                        // Sinds iOS b29ff40 groter (title2, vet); de kop "Episodes" eronder is weg.
-                        Text(
-                            title.ifEmpty { feedTitle },
-                            fontSize = 22.sp,
-                            lineHeight = 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.content().semantics { heading() },
-                        )
-                    }
-                }
-                library.message?.let { item { Text(it.text(), color = Secondary, modifier = Modifier.content()) } }
-                if (state.loading) item { Progress(stringResource(R.string.loading), Modifier.padding(16.dp)) }
-                state.message?.let { item { Text(stringResource(it), color = Secondary, modifier = Modifier.content().padding(16.dp)) } }
-
-                if (feedTitle != null) {
-                    val showName = state.episodes.firstOrNull()?.show ?: feedTitle
-                    val downloads = library.downloads(feedURL, showName, state.episodes)
-                    if (downloads.isNotEmpty()) {
-                        item { EpisodeFilter(state.downloadsOnly, downloads.size) { state.downloadsOnly = it } }
-                    }
-                    val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
-                    val displayed = if (onlyDownloads) downloads else state.episodes
-                    items(displayed) { episode ->
-                        Box(Modifier.content()) {
-                            // Met "Downloaded (n)" verwijdert helemaal doorvegen de download (sinds iOS a2cdfa2).
-                            EpisodeRow(episode, playback, library, podcastDetail = true, downloadList = onlyDownloads, select = { selected ->
-                                // Na afloop verder in deze lijst, ook na een herstart (sinds iOS 50d7d2f): alleen de
-                                // downloads van deze podcast; bij een gevolgde podcast het archief (ook voorbij de
-                                // getoonde afleveringen); anders de getoonde afleveringen.
-                                when {
-                                    onlyDownloads -> playback.select(selected, PlaybackSource.DownloadedShow(feedURL, showName))
-                                    feedURL != null && library.follows.any { it.url == feedURL } ->
-                                        playback.select(selected, PlaybackSource.Feed(feedURL))
-                                    else -> playback.selectPreview(selected, displayed)
-                                }
-                            })
-                        }
-                    }
-                    if (state.moreEpisodes && !onlyDownloads && feedURL != null) {
-                        item {
-                            Row(Modifier.content()) {
-                                TextButton(
-                                    onClick = state::showMore,
-                                    enabled = !state.loading,
-                                    colors = ButtonDefaults.textButtonColors(contentColor = Mint),
-                                ) { Text(stringResource(R.string.show_more_episodes)) }
-                            }
-                        }
-                    }
-                } else if (state.query.isBlank() && state.shows.isEmpty() && !state.loading && state.message == null) {
-                    // Wat je volgt staat er alleen als het zoekveld leeg is (iOS 5185960), zonder kop
-                    // "Following" erboven (sinds iOS 6c698b5).
-                    items(library.follows) { show ->
-                        Column(Modifier.content()) {
-                            val newest = show.episodes.firstOrNull()
-                            ListLink(show.title, bold = true, cover = { CoverThumbnail(library, newest?.coverFile, newest?.coverURL) }) {
-                                state.open(show.url, show.title)
-                            }
-                            HorizontalDivider()
-                        }
-                    }
-                } else {
-                    // Tijdens het typen eerst hooguit drie suggesties (sinds iOS b29ff40).
-                    items(state.suggestions, key = { "suggestion:" + it.url }) { suggestion ->
-                        Text(
-                            suggestion.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White,
-                            modifier = Modifier
-                                .content()
-                                .heightIn(min = 44.dp)
-                                .clickable(role = Role.Button) {
-                                    focus.clearFocus()
-                                    state.openSuggestion(suggestion)
-                                }
-                                .wrapContentHeight(Alignment.CenterVertically),
-                        )
-                    }
-                    items(state.shows) { show ->
-                        Box(Modifier.content()) {
-                            ListLink(show.collectionName, bold = false, cover = { CoverThumbnail(library, null, show.artworkUrl60) }) {
-                                show.feedUrl?.let { state.open(it, show.collectionName) }
-                            }
-                        }
-                    }
-                }
-            }
-            // Volg je nog niets en is er niets gezocht, dan staat de uitleg midden in de lijst (een overlay op iOS).
-            // Sinds iOS 806eda2 pas als de bibliotheek geladen is, en in dezelfde grijze stijl als op de andere tabbladen.
-            if (feedTitle == null && library.isLoaded && library.follows.isEmpty() && state.query.isEmpty() &&
-                state.shows.isEmpty() && !state.loading && state.message == null && library.message == null
-            ) {
-                EmptyTabMessage(
-                    LightpodIcons.Antenna,
-                    stringResource(R.string.no_podcasts_followed),
-                    stringResource(R.string.no_podcasts_followed_hint),
-                    Modifier.align(Alignment.Center),
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (feedURL != null && feedTitle != null) {
+                // De navigatiebalk van de podcastpagina: Terug links, Follow/Unfollow rechts (zoals de toolbar op iOS).
+                val title = state.episodes.firstOrNull()?.show ?: feedTitle
+                val following = library.follows.any { it.url == feedURL }
+                PodcastBar(
+                    following = following,
+                    showsFollow = following || state.episodes.isNotEmpty(),
+                    onBack = state::back,
+                    onFollow = { state.toggleFollow(feedURL, title) },
                 )
             }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (feedTitle != null) {
+                        item {
+                            val title = state.episodes.firstOrNull()?.show ?: feedTitle
+                            // Sinds iOS b29ff40 groter (title2, vet); de kop "Episodes" eronder is weg.
+                            Text(
+                                title.ifEmpty { feedTitle },
+                                fontSize = 22.sp,
+                                lineHeight = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.content().semantics { heading() },
+                            )
+                        }
+                    }
+                    library.message?.let { item { Text(it.text(), color = Secondary, modifier = Modifier.content()) } }
+                    if (state.loading) item { Progress(stringResource(R.string.loading), Modifier.padding(16.dp)) }
+                    state.message?.let { item { Text(stringResource(it), color = Secondary, modifier = Modifier.content().padding(16.dp)) } }
+
+                    if (feedTitle != null) {
+                        val showName = state.episodes.firstOrNull()?.show ?: feedTitle
+                        val downloads = library.downloads(feedURL, showName, state.episodes)
+                        if (downloads.isNotEmpty()) {
+                            item { EpisodeFilter(state.downloadsOnly, downloads.size) { state.downloadsOnly = it } }
+                        }
+                        val onlyDownloads = state.downloadsOnly && downloads.isNotEmpty()
+                        val displayed = if (onlyDownloads) downloads else state.episodes
+                        items(displayed) { episode ->
+                            Box(Modifier.content()) {
+                                // Naar links vegen verwijdert een download, of haalt hem anders uit de playlist (sinds iOS 7b86d24).
+                                EpisodeRow(episode, playback, library, podcastDetail = true, select = { selected ->
+                                    // Na afloop verder in deze lijst, ook na een herstart (sinds iOS 50d7d2f): alleen de
+                                    // downloads van deze podcast; bij een gevolgde podcast het archief (ook voorbij de
+                                    // getoonde afleveringen); anders de getoonde afleveringen.
+                                    when {
+                                        onlyDownloads -> playback.select(selected, PlaybackSource.DownloadedShow(feedURL, showName))
+                                        feedURL != null && library.follows.any { it.url == feedURL } ->
+                                            playback.select(selected, PlaybackSource.Feed(feedURL))
+                                        else -> playback.selectPreview(selected, displayed)
+                                    }
+                                })
+                            }
+                        }
+                        if (state.moreEpisodes && !onlyDownloads && feedURL != null) {
+                            item {
+                                Row(Modifier.content()) {
+                                    TextButton(
+                                        onClick = state::showMore,
+                                        enabled = !state.loading,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Mint),
+                                    ) { Text(stringResource(R.string.show_more_episodes)) }
+                                }
+                            }
+                        }
+                    } else if (state.query.isBlank() && state.shows.isEmpty() && !state.loading && state.message == null) {
+                        // Wat je volgt staat er alleen als het zoekveld leeg is (iOS 5185960), zonder kop
+                        // "Following" erboven (sinds iOS 6c698b5).
+                        items(library.follows) { show ->
+                            Column(Modifier.content()) {
+                                val newest = show.episodes.firstOrNull()
+                                ListLink(show.title, bold = true, cover = { CoverThumbnail(library, newest?.coverFile, newest?.coverURL) }) {
+                                    state.open(show.url, show.title)
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    } else {
+                        // Tijdens het typen eerst hooguit drie suggesties (sinds iOS b29ff40).
+                        items(state.suggestions, key = { "suggestion:" + it.url }) { suggestion ->
+                            Text(
+                                suggestion.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .content()
+                                    .heightIn(min = 44.dp)
+                                    .clickable(role = Role.Button) {
+                                        focus.clearFocus()
+                                        state.openSuggestion(suggestion)
+                                    }
+                                    .wrapContentHeight(Alignment.CenterVertically),
+                            )
+                        }
+                        items(state.shows) { show ->
+                            Box(Modifier.content()) {
+                                ListLink(show.collectionName, bold = false, cover = { CoverThumbnail(library, null, show.artworkUrl60) }) {
+                                    show.feedUrl?.let { state.open(it, show.collectionName) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Het zoekveld staat vast onderaan, ook op een podcastpagina (sinds iOS 21e6f63; daarvoor bovenaan).
+            Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
+                SearchField(state, onSearch = {
+                    focus.clearFocus()
+                    state.search()
+                })
+            }
         }
-        // Het zoekveld staat vast onderaan, ook op een podcastpagina (sinds iOS 21e6f63; daarvoor bovenaan).
-        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
-            SearchField(state, onSearch = {
-                focus.clearFocus()
-                state.search()
-            })
+        // Volg je nog niets en is er niets gezocht, dan staat de uitleg over het scherm heen (een overlay op iOS). Sinds
+        // iOS 806eda2 pas als de bibliotheek geladen is, in dezelfde stijl als op de andere tabbladen. Sinds iOS 7b86d24
+        // over het hele tabblad, zoekveld inbegrepen, op 39% van de hoogte.
+        if (feedTitle == null && library.isLoaded && library.follows.isEmpty() && state.query.isEmpty() &&
+            state.shows.isEmpty() && !state.loading && state.message == null && library.message == null
+        ) {
+            EmptyTabMessage(
+                LightpodIcons.Antenna,
+                stringResource(R.string.no_podcasts_followed),
+                stringResource(R.string.no_podcasts_followed_hint),
+            )
         }
     }
 }
@@ -478,7 +480,8 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         var choosing by remember { mutableStateOf(false) }
-        TextButton(onClick = { choosing = true }) { Text(state.country, color = Mint) }
+        // Sinds iOS 66903e2 grijs in plaats van mint.
+        TextButton(onClick = { choosing = true }) { Text(state.country, color = MetaGray) }
         if (choosing) {
             val locale = Locale.getDefault()
             val deviceRegion = stringResource(R.string.device_region)
@@ -526,11 +529,12 @@ private fun SearchField(state: CatalogState, onSearch: () -> Unit) {
                 Icon(LightpodIcons.Clear, contentDescription = stringResource(R.string.clear_search), tint = Secondary)
             }
         }
-        Button(
+        // Sinds iOS 66903e2 een gewone grijze tekst in plaats van een gevulde mintknop.
+        TextButton(
             onClick = onSearch,
             enabled = state.query.isNotBlank(),
-            colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.Black),
-        ) { Text(stringResource(R.string.search)) }
+            colors = ButtonDefaults.textButtonColors(contentColor = Secondary, disabledContentColor = secondary(0.5f)),
+        ) { Text(stringResource(R.string.search), fontSize = 15.sp, fontWeight = FontWeight.Medium) }
     }
 }
 

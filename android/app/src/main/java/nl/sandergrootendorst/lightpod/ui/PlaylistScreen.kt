@@ -35,7 +35,7 @@ import nl.sandergrootendorst.lightpod.R
 
 // Tegenhanger van de Playlist-tab in ContentView.swift: de afleveringen in de volgorde van de playlist.
 // Kies je er een, dan speelt hij vanuit de playlist (na afloop volgt de volgende).
-// Naar links vegen toont "Remove from playlist" en Download (of Remove voor een download).
+// Helemaal naar links vegen haalt een aflevering uit de playlist (sinds iOS 7b86d24, zonder knoppen achter de regel).
 // Met Edit in de kop (vanaf twee afleveringen) sleep je ze aan de greep in een andere volgorde
 // (sinds iOS 3704d72). Bij loslaten wordt de nieuwe volgorde bewaard.
 
@@ -183,14 +183,10 @@ fun PlaylistScreen(library: Library, playback: Playback, editing: Boolean, selec
                 }
             }
         }
-        // Een lege playlist: de uitleg midden in beeld, met een pictogram (sinds iOS 806eda2; daarvoor een grijze regel
-        // bovenaan de lijst).
+        // Een lege playlist: de uitleg over de lijst heen, met een pictogram (sinds iOS 806eda2; daarvoor een grijze
+        // regel bovenaan de lijst), sinds iOS 7b86d24 op 39% van de hoogte.
         if (library.collectionsReady && rows.isEmpty()) {
-            EmptyTabMessage(
-                LightpodIcons.QueueMusic,
-                stringResource(R.string.playlist_empty),
-                modifier = Modifier.align(Alignment.Center),
-            )
+            EmptyTabMessage(LightpodIcons.QueueMusic, stringResource(R.string.playlist_empty))
         }
     }
 }

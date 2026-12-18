@@ -268,6 +268,10 @@ class Playback(
     var historyVersion by mutableIntStateOf(0)
         private set
 
+    /** Telt elke bewaarde keer afspelen, zodat "Recently played" opnieuw leest (recentPlaysVersion op iOS, sinds 66903e2). */
+    var recentPlaysVersion by mutableIntStateOf(0)
+        private set
+
     private var startup: Job? = null
     private var lastMarked: String? = null
     private var history: Job? = null
@@ -791,7 +795,8 @@ class Playback(
         lastMarked = episode.id
         enqueueHistory {
             try {
-                if (withContext(io) { archive.markHeard(episode.url) }) historyVersion += 1
+                if (withContext(io) { archive.markHeard(episode) }) historyVersion += 1
+                recentPlaysVersion += 1
             } catch (error: Exception) {
                 if (lastMarked == episode.id) lastMarked = null
                 throw error

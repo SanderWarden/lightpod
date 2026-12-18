@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `806eda2`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `7b86d24`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -461,6 +461,23 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - Shows: "No podcasts followed yet" gebruikt dezelfde melding (het antennepictogram is nu grijs in plaats van mint, de titel iets kleiner) en verschijnt pas als de bibliotheek geladen is;
   - "Up next" en "Stops after this episode" in het afspeelblad staan 12 punten onder de knoppen (op Android was dat 6);
   - het iOS-bouwnummer (25) geldt niet voor Android.
+- `66903e2` (Sander, iOS build 26): "Recently played", naar rechts vegen voor de playlist en rustigere lege schermen:
+  - elke aflevering die begint te spelen, komt bovenaan in een nieuwe lijst van de laatste tien (de tabel `recent_plays`, met de hele aflevering erin). Het bijwerken gebeurt in dezelfde transactie als "beluisterd" (`EpisodeArchive.markHeard` krijgt nu de aflevering). De database gaat naar versie 4;
+  - in de kop van Episodes staat een kleine grijze klok voor "Downloads (n)". Die opent het blad "Recently played": titel en podcast per regel; tikken speelt de aflevering (met de rest van de lijst, van oud naar nieuw, als vervolg) en sluit het blad. Lukt het lezen niet, dan "Couldn’t open your listening history."; is de lijst leeg, dan "No recently played episodes yet." De lijst laadt opnieuw als er iets bijkomt (`recentPlaysVersion`). Op iOS een systeemblad met "Done" in de navigatiebalk; op Android een eigen blad zoals het afspeelblad (Done, tikken erboven, omlaag vegen aan de kop of de terugknop sluit het). De klok is de Android-tegenhanger van `clock.arrow.circlepath`;
+  - `Library.addToPlaylist`: achteraan in de playlist, alleen als hij er nog niet in staat (`togglePlaylist` gebruikt hem). In deze build kwam er een knop "Add to playlist" bij naar rechts vegen; `7b86d24` verving die meteen (zie hieronder), dus Android heeft alleen de versie van `7b86d24`;
+  - de uitnodiging "Add podcasts" is rustig: een bakje, "+ Add podcasts" en "You’re not following any podcasts yet.", zonder antenne erachter en zonder mint. De lege-schermmeldingen en de uitnodiging zijn wit op 25% (`EmptyStateText`) in plaats van grijs;
+  - op Shows is het land in het zoekveld grijs in plaats van mint, en is "Search" een gewone grijze tekst in plaats van een gevulde mintknop;
+  - niet nagebouwd: de controle in `Tests/QueueRegression.swift` (Android heeft daarvoor een eigen unittest); het iOS-bouwnummer (26) geldt niet voor Android.
+- `7b86d24` (Sander, iOS build 27): vegen zonder knoppen, en de lege schermen op één hoogte:
+  - er staan geen knoppen meer achter een regel (Playlist, Download/Remove, Dismiss, Remove from playlist zijn weg als veegknoppen). Helemaal doorvegen, over minstens de halve breedte en duidelijk meer opzij dan omhoog of omlaag, doet meteen iets:
+    - naar rechts: achteraan in de playlist en downloaden, als de bibliotheek geladen is en de aflevering nog niet in de playlist staat, of wel maar nog niet gedownload is (en niet bezig);
+    - naar links: in Recent Episodes Dismiss; op Playlists uit de playlist; elders de download verwijderen, of zonder download uit de playlist halen; anders niets;
+    - de regel schuift niet mee en er komt geen knop in beeld, net als op iOS. In Edit op de playlist kun je niet vegen. In "Recently played" doet naar rechts hetzelfde en naar links niets;
+  - TalkBack biedt hetzelfde aan als acties: "Add to playlist and download", en "Dismiss", "Remove from playlist" of "Remove download". De oude acties per knop (Add to playlist, Download episode, Remove from recent episodes) zijn weg;
+  - de meldingen bij een leeg tabblad en de uitnodiging staan op 39% van de hoogte (`EmptyMessagePosition`), het pictogram in een vak van 44 hoog. Op Shows ligt "No podcasts followed yet" nu over het hele tabblad, zoekveld inbegrepen, en alleen als er geen podcastpagina open is;
+  - de teksten "Download", "Playlist", "Remove" en "Remove from recent episodes" zijn weg uit `strings.xml`; "Add to playlist and download" is erbij;
+  - twijfelgeval: de lege playlist zegt nog "Swipe left on an episode to add it to your playlist.", terwijl naar rechts vegen nu toevoegt. Android neemt de iOS-tekst letterlijk over; zie `IOS-SYNC.md`;
+  - het iOS-bouwnummer (27) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.
