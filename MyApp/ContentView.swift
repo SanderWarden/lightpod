@@ -430,10 +430,6 @@ private struct ListenButton: ButtonStyle {
     }
 }
 
-// Ralf's design "Lightpod – compact redesign", A (list), the same on iOS and Android: a row is text only,
-// the title with the show and date below (or the remaining time of what's playing), and small marks for
-// "downloaded" and "in playlist". Tapping plays, or pauses what's playing. Swiping left shows Playlist and
-// Download (or Remove for a download); in Recent Episodes also Dismiss, which takes it out of that list.
 private struct EpisodeSwipe: ViewModifier {
     let episode: Episode
     let library: Library
@@ -441,21 +437,6 @@ private struct EpisodeSwipe: ViewModifier {
     var removalIcon = "xmark"
     var remove: (() -> Void)? = nil
     @Environment(\.editMode) private var editMode
-    @State private var width: CGFloat = 0
-
-    @GestureState private var swipeOffset: CGFloat = 0
-
-    private func horizontalOffset(_ translation: CGSize) -> CGFloat {
-        let dx = translation.width
-        guard width > 0, abs(dx) > 2 * abs(translation.height),
-              dx < 0 ? remove != nil : canAdd else { return 0 }
-        return max(-width, min(width, dx))
-    }
-
-    private func pastThreshold(_ offset: CGFloat) -> Bool {
-        width > 0 && abs(offset) >= width * 0.5
-    }
-
     private var canAdd: Bool {
         library.isLoaded && (!library.playlistIDs.contains(episode.id) ||
             (!library.savedIDs.contains(episode.id) && !library.busy.contains(episode.id)))
@@ -468,41 +449,23 @@ private struct EpisodeSwipe: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let ready = pastThreshold(swipeOffset)
         content
-            .offset(x: swipeOffset)
-            .background(alignment: swipeOffset > 0 ? .leading : .trailing) {
-                if swipeOffset != 0 {
-                    let color = swipeOffset > 0 ? Color.lightpodAccent : Color.red
-                    Image(systemName: swipeOffset > 0 ? (library.playlistIDs.contains(episode.id) ? "arrow.down.to.line" : "text.badge.plus") : removalIcon)
-                        .foregroundStyle(ready ? Color.black : color)
-                        .padding(.horizontal, 12)
-                        .frame(width: abs(swipeOffset), alignment: swipeOffset > 0 ? .leading : .trailing)
-                        .frame(maxHeight: .infinity)
-                        .background(ready ? color : color.opacity(0.18))
-                        .clipped()
-                        .accessibilityHidden(true)
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if canAdd && editMode?.wrappedValue.isEditing != true {
+                    let queued = library.playlistIDs.contains(episode.id)
+                    Button(action: addAndDownload) {
+                        Label(queued ? "Download" : "Add to playlist",
+                              systemImage: queued ? "arrow.down.to.line" : "text.badge.plus")
+                    }
+                    .tint(Color.lightpodAccent)
                 }
             }
-            .clipped()
-            .contentShape(Rectangle())
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                    .updating($swipeOffset) { drag, offset, _ in
-                        offset = horizontalOffset(drag.translation)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if let remove, editMode?.wrappedValue.isEditing != true {
+                    Button(role: .destructive, action: remove) {
+                        Label(removalLabel, systemImage: removalIcon)
                     }
-                    .onEnded { drag in
-                        let dx = horizontalOffset(drag.translation)
-                        guard pastThreshold(dx) else { return }
-                        if dx < 0 { remove?() } else { addAndDownload() }
-                    },
-                isEnabled: editMode?.wrappedValue.isEditing != true
-            )
-            .sensoryFeedback(.selection, trigger: ready) { _, crossed in crossed }
-            .accessibilityActions {
-                if canAdd { Button(library.playlistIDs.contains(episode.id) ? "Download" : "Add to playlist", action: addAndDownload) }
-                if let remove { Button(removalLabel, action: remove) }
+                }
             }
     }
 }
