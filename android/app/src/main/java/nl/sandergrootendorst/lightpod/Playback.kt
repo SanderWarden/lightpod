@@ -696,10 +696,12 @@ class Playback(
         offset = 0
         storeOffset()
         unload()
-        // Sinds iOS b29ff40 gaat een afgelopen aflevering ook uit de playlist, uit welke lijst je hem ook koos.
+        // Sinds iOS b29ff40 gaat een afgelopen aflevering ook uit de playlist, uit welke lijst je hem ook koos, en sinds
+        // iOS 4a16bcc gaat ook zijn download weg (finishListening). De volgende is hierboven al bepaald, of wordt
+        // hieronder meteen bepaald, voordat de download uit de lijst gaat.
         val library = library
         if (current != null && library != null) {
-            scope.launch(start = CoroutineStart.UNDISPATCHED) { library.removeFromPlaylist(current) }
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { library.finishListening(current) }
         }
         if (stopHere) cancelSleepTimer()
         if (from == null || current == null) return

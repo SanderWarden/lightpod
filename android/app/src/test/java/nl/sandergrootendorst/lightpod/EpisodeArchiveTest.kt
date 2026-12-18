@@ -282,6 +282,22 @@ class EpisodeArchiveTest {
         assertEquals(emptyList<Episode>(), archive.recentlyPlayed())
     }
 
+    // Sinds iOS 4a16bcc: eenmalig alle downloads achteraan in de playlist (migratie 5).
+
+    @Test
+    fun downloadsJoinThePlaylistOnlyOnce() {
+        val queued = episode(3, now - 3 * DAY)
+        val older = episode(1, now - DAY)
+        val newer = episode(2, now - 2 * DAY)
+        archive.insertItem(queued, EpisodeArchive.Collection.Playlist)
+        val added = archive.migrateDownloadedPlaylistItems(listOf(newer, older, queued))
+        assertEquals("wat er al in stond niet nog eens", listOf(newer.title, older.title), added.map { it.title })
+        assertEquals(listOf(queued.title, newer.title, older.title), archive.restoreCollections().second.map { it.title })
+        archive.removeItem(newer.id, EpisodeArchive.Collection.Playlist)
+        assertEquals(emptyList<Episode>(), archive.migrateDownloadedPlaylistItems(listOf(newer, older, queued)))
+        assertEquals(listOf(queued.title, older.title), archive.restoreCollections().second.map { it.title })
+    }
+
     @Test
     fun markHeardIsNewOnlyOnce() {
         assertTrue(archive.markHeard(episode(1, null)))

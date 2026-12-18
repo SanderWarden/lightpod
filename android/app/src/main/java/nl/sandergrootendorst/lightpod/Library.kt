@@ -121,7 +121,7 @@ class Library(
     var isLoaded by mutableStateOf(false)
         private set
 
-    /** De playlist en de lijst downloads zijn gelezen; Shows en Playlists kunnen al open (sinds iOS f81db92). */
+    /** De playlist en de downloads zijn gelezen en nagekeken; Shows en Playlist kunnen al open (sinds iOS f81db92). */
     var collectionsReady by mutableStateOf(false)
         private set
 
@@ -173,22 +173,28 @@ class Library(
         try {
             val restored: Pair<List<Episode>, List<Episode>>
             val pick: EpisodeArchive.NextPick?
+            val available: List<Episode>
+            val migrated: List<Episode>
             try {
                 follows = withContext(io) { archive.start() }
                 restored = withContext(io) { archive.restoreCollections() }
                 pick = withContext(io) { archive.nextPick() }
+                available = withContext(io) { availableDownloads(restored.first) }
+                // Sinds iOS 4a16bcc horen downloads in de playlist: eenmalig komen alle downloads die er nog niet
+                // in stonden achteraan erbij (migratie 5).
+                migrated = withContext(io) { archive.migrateDownloadedPlaylistItems(available) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 loadError = Message.LibraryUnavailable(error.description)
                 return
             }
-            // Sinds iOS f81db92 staat de playlist er al voordat de downloads op het toestel nagekeken zijn.
-            playlist = restored.second
-            playlistIDs = restored.second.mapTo(HashSet()) { it.id }
+            // Sinds iOS f81db92 staat de playlist er voordat de bibliotheek helemaal geladen is; sinds iOS 4a16bcc pas
+            // nadat de downloads op het toestel nagekeken zijn, omdat de omzetting hierboven die nodig heeft.
+            playlist = restored.second + migrated
+            playlistIDs = playlist.mapTo(HashSet()) { it.id }
             nextPick = pick
             collectionsReady = true
-            val available = withContext(io) { availableDownloads(restored.first) }
             // Ontbrekende bestanden (bijvoorbeeld na het wissen van de opslag) uit de lijst halen. Lukt dat
             // niet, dan een melding, maar de bibliotheek opent gewoon (sinds iOS f81db92).
             val names = available.mapTo(HashSet()) { it.id }
@@ -258,6 +264,32 @@ class Library(
         scope.launch { download(episode) }
     }
 
+    /**
+     * Om te gaan luisteren (queueForListening op iOS, sinds 4a16bcc): achteraan in de playlist en daarna downloaden,
+     * als hij in de playlist staat. Voor naar rechts vegen en "Add to playlist" in het afspeelblad.
+     */
+    suspend fun queueForListening(episode: Episode) {
+        addToPlaylist(episode)
+        if (episode.id in playlistIDs) download(episode)
+    }
+
+    /** [queueForListening] in de bibliotheek zelf, zodat het doorgaat als de regel van het scherm verdwijnt. */
+    fun startQueueForListening(episode: Episode): Job = scope.launch { queueForListening(episode) }
+
+    /** Afleveringen die nu gedownload worden, en welke daarvan intussen zijn afgelopen (sinds iOS 4a16bcc). */
+    private val downloading = HashSet<String>()
+    private val finishedWhileDownloading = HashSet<String>()
+
+    /**
+     * Na afloop van een aflevering (finishListening op iOS, sinds 4a16bcc): uit de playlist, en de download gaat weg.
+     * Wordt hij nog gedownload, dan gaat de download weg zodra die klaar is, en komt hij niet opnieuw in de playlist.
+     */
+    suspend fun finishListening(episode: Episode) {
+        if (episode.id in downloading) finishedWhileDownloading += episode.id
+        removeFromPlaylist(episode)
+        if (episode.id in savedIDs) remove(episode)
+    }
+
     /** Voor de prullenbak, en helemaal doorvegen in een lijst met downloads (sinds iOS a2cdfa2). */
     fun startRemove(episode: Episode): Job = scope.launch { remove(episode) }
 
@@ -269,12 +301,15 @@ class Library(
      * Zoals Library.download op iOS: alleen bij antwoord 200, eerst naar een tijdelijk bestand, dan
      * in de lijst downloads. Lukt het opslaan in de database niet, dan gaat het bestand weer weg.
      * Sinds iOS b29ff40 moet het bestand af te spelen audio zijn, en kan [replacing] een bestaande download
-     * vervangen ("Download again" na een download die niet speelt). Geeft true als het lukte.
+     * vervangen ("Download again" na een download die niet speelt). Sinds iOS 4a16bcc komt een nieuwe download ook
+     * achteraan in de playlist. Geeft true als het lukte.
      */
     suspend fun download(episode: Episode, replacing: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         // Pas als de bibliotheek geladen is (sinds iOS f81db92): anders weet hij niet wat er al staat.
         if (!isLoaded || (!replacing && episode.id in savedIDs) || episode.id in busy) return false
         busy = busy + episode.id
+        val shouldEnqueue = !replacing && episode.id !in playlistIDs
+        downloading += episode.id
         try {
             val item = episode.copy(firstSeen = episode.firstSeen ?: now)
             withContext(io) {
@@ -302,6 +337,8 @@ class Library(
                 indexDownload(item)
                 downloadsVersion += 1
             }
+            // Downloads horen in de playlist (sinds iOS 4a16bcc), tenzij hij intussen is afgelopen.
+            if (shouldEnqueue && episode.id !in finishedWhileDownloading) addToPlaylist(item)
             failedDownloads = failedDownloads - episode.id
             return true
         } catch (error: CancellationException) {
@@ -311,7 +348,10 @@ class Library(
             message = Message.DownloadFailed(episode.title)
             return false
         } finally {
+            downloading -= episode.id
             busy = busy - episode.id
+            // Afgelopen terwijl hij gedownload werd: de download gaat alsnog weg (sinds iOS 4a16bcc).
+            if (finishedWhileDownloading.remove(episode.id) && episode.id in savedIDs) scope.launch { remove(episode) }
         }
     }
 
@@ -397,6 +437,16 @@ class Library(
             }
         }
         return load.await()
+    }
+
+    /**
+     * Alleen een hoesje dat al in de cache staat, zonder iets op te halen (localOnly op iOS, sinds 4a16bcc): voor de
+     * hoesjes in "Recently played".
+     */
+    suspend fun localCover(file: String?, url: String?): File? {
+        val covers = covers ?: return null
+        val name = file ?: url?.let(Catalog::coverName) ?: return null
+        return withContext(io) { covers.file(name).takeIf { it.exists() } }
     }
 
     /**
@@ -521,14 +571,6 @@ class Library(
         applyQueue(if (restoreOrder) normalQueue() else playlist, null)
     }
 
-    /**
-     * Voor de knop + / ✓ / – (Task { await library.togglePlaylist(…) } op iOS). Het opslaan loopt
-     * in de bibliotheek zelf, zodat het doorgaat als de regel intussen van het scherm verdwijnt.
-     */
-    fun startTogglePlaylist(episode: Episode) {
-        scope.launch { togglePlaylist(episode) }
-    }
-
     /** De knop + / ✓ / –: zet de aflevering achteraan in de playlist, of haalt hem eruit. Pas als de playlist gelezen is. */
     suspend fun togglePlaylist(episode: Episode) {
         if (!collectionsReady) return
@@ -540,16 +582,6 @@ class Library(
     suspend fun addToPlaylist(episode: Episode) {
         if (!collectionsReady || episode.id in playlistIDs) return
         applyQueue(playlist + episode, nextPick, adding = episode).join()
-    }
-
-    /**
-     * Naar rechts doorvegen (addAndDownload in EpisodeSwipe op iOS, sinds 7b86d24): achteraan in de playlist en
-     * daarna downloaden, als hij in de playlist staat. Loopt in de bibliotheek zelf, zodat het doorgaat als de regel
-     * van het scherm verdwijnt.
-     */
-    fun startAddToPlaylistAndDownload(episode: Episode): Job = scope.launch {
-        addToPlaylist(episode)
-        if (episode.id in playlistIDs) download(episode)
     }
 
     /** Vegen in de playlist: "Remove from playlist" (sinds iOS 3704d72). */

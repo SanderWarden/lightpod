@@ -3,7 +3,8 @@
     <string name="app_name">Lightpod</string>
     <string name="tab_episodes">Episodes</string>
     <string name="tab_shows">Shows</string>
-    <string name="tab_playlists">Playlists</string>
+    <!-- Sinds iOS 4a16bcc enkelvoud: er is één playlist. -->
+    <string name="tab_playlist">Playlist</string>
     <string name="loading_library">Loading library…</string>
 
     <!-- Episodes -->
@@ -12,8 +13,6 @@
     <!-- Sinds iOS b29ff40 staat in de kop tekst in plaats van het pictogram: "Pull to refresh", of "Cancel" tijdens verversen. -->
     <string name="pull_to_refresh">Pull to refresh</string>
     <string name="cancel">Cancel</string>
-    <!-- Sinds iOS b29ff40: in de kop van Episodes, toont alleen de downloads. -->
-    <string name="downloads_count">Downloads (%1$d)</string>
     <string name="not_following_yet">You’re not following any podcasts yet.</string>
     <string name="add_podcasts">Add podcasts</string>
     <string name="show_more_episodes">Show More Episodes</string>
@@ -47,8 +46,8 @@
     <string name="close_notes">Close show notes</string>
     <string name="episode_actions">Episode actions</string>
     <string name="dismiss">Dismiss</string>
-    <!-- Naar rechts vegen, en de actie voor TalkBack (sinds iOS 7b86d24). -->
-    <string name="add_to_playlist_and_download">Add to playlist and download</string>
+    <!-- De veegknop naar rechts als de aflevering al in de playlist staat (sinds iOS 1b68762); anders "Add to playlist". -->
+    <string name="download">Download</string>
     <string name="in_playlist">In playlist</string>
 
     <!-- Slaaptimer -->
@@ -64,7 +63,6 @@
     <string name="pauses_episode">Pauses this episode.</string>
 
     <!-- Downloads -->
-    <string name="downloads">Downloads</string>
     <string name="download_episode">Download episode</string>
     <!-- Na een mislukte download (sinds iOS b29ff40). -->
     <string name="retry_download">Retry download</string>

@@ -351,7 +351,7 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
 
 ## 6. Gelijk blijven met iOS
 
-- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `7b86d24`.
+- iOS en Android staan in dezelfde repository. De Android-versie gaat uit van de iOS-stand `1b68762`.
 - `01ac5ca` (minispeler, schuifbalk, 15 seconden vooruit, tussentijds opslaan) is nagebouwd direct na fase 3:
   - de schuifbalk en de minispeler staan in `ui/MiniPlayer.kt`;
   - `Playback.setVisible` neemt de rol over van `scenePhase` op iOS;
@@ -478,6 +478,24 @@ We wijken af van de oorspronkelijke volgorde (eerst de hele gegevenslaag, dan af
   - de teksten "Download", "Playlist", "Remove" en "Remove from recent episodes" zijn weg uit `strings.xml`; "Add to playlist and download" is erbij;
   - twijfelgeval: de lege playlist zegt nog "Swipe left on an episode to add it to your playlist.", terwijl naar rechts vegen nu toevoegt. Android neemt de iOS-tekst letterlijk over; zie `IOS-SYNC.md`;
   - het iOS-bouwnummer (27) geldt niet voor Android.
+- `4a16bcc` (Sander, iOS build 28): downloads horen bij de playlist, en een afgelopen aflevering verliest zijn download:
+  - een nieuwe download komt achteraan in de playlist, behalve als je een bestaande download opnieuw ophaalt of hij er al in staat. Naar rechts vegen en "Add to playlist" in het afspeelblad zetten hem in de playlist en downloaden hem meteen (`Library.queueForListening`);
+  - downloads die er al waren, gaan bij de eerste start eenmalig achteraan in de playlist (`EpisodeArchive.migrateDownloadedPlaylistItems`, migratie 5, in één transactie). Daarvoor is er de tabel `migration`; de database gaat naar versie 5. Shows en Playlist wachten daarom tot de downloads op het toestel nagekeken zijn;
+  - na afloop gaat een aflevering uit de playlist en wordt zijn download verwijderd (`Library.finishListening`). Loopt de download dan nog, dan wordt hij verwijderd zodra hij klaar is, en komt hij niet in de playlist;
+  - Episodes heeft geen lijst Downloads en geen "Downloads (n)" meer. De uitnodiging "Add podcasts" staat er als je niets volgt, ook met downloads; de melding bij een lege lijst ook met downloads. Allebei alleen zonder foutmelding;
+  - het tabblad heet "Playlist" in plaats van "Playlists";
+  - "Recently played" toont per regel het hoesje (44 punten), alleen als dat al op het toestel staat: zonder internet, en zonder het als mislukt te onthouden (`CoverThumbnail(localOnly = true)`);
+  - in een regel staat het playlist-teken niet meer in de playlist zelf. Het pictogram voor wegvegen: een kruisje (Dismiss), "uit de playlist" (in de playlist, of zonder download) of de prullenbak;
+  - het menu "…" in het afspeelblad toont alleen wat nu kan, in plaats van grijze knoppen: "Show notes" alleen met shownotes; "Remove from playlist" of "Add to playlist"; "Remove download" of "Download episode"/"Retry download", niet tijdens het downloaden;
+  - teksten: "Add to playlist and download", "Downloads" en "Downloads (n)" zijn weg uit `strings.xml`; "Download" is erbij;
+  - niet nagebouwd: de veegreactie van deze build (de regel schuift mee, met een kleur en een tik), want `1b68762` verving die meteen; de controle in `Tests/QueueRegression.swift` (Android heeft eigen unittests); het iOS-bouwnummer (28) geldt niet voor Android.
+- `1b68762` (Sander, iOS build 29): de gewone veegknoppen van iOS zijn terug, met aan elke kant hooguit één knop:
+  - naar rechts (mint): "Add to playlist", of "Download" als hij al in de playlist staat maar nog niet gedownload is. Zet hem in de playlist en downloadt hem;
+  - naar links (rood): "Dismiss" in Recent Episodes, anders "Remove from playlist" of "Remove download";
+  - een stukje vegen toont de knop; tikken erop of helemaal doorvegen voert hem uit. Tikken op een open regel sluit hem. In Edit kun je niet vegen. "Recently played" heeft alleen de knop naar rechts;
+  - Android heeft geen veegknoppen voor lijsten zoals iOS; de app tekent ze zelf (`SwipeActionsRow` in `EpisodeSwipe.kt`). De knop groeit mee met het vegen; doorvegen voorbij 60% van de breedte voert hem uit. TalkBack biedt dezelfde knoppen aan als acties op de regel;
+  - de vraag over vegen zonder zichtbare reactie (`7b86d24`) is daarmee beantwoord en weg uit `IOS-SYNC.md`;
+  - het iOS-bouwnummer (29) geldt niet voor Android.
 - Verandert er iets in het gedrag van de iOS-app, dan krijgt Android dezelfde wijziging, in dezelfde pull request of in een pull request er direct achteraan.
 - Kan dat niet meteen, dan komt er een regel in `android/IOS-SYNC.md`, met de iOS-commit en wat er nog moet.
 - Gedeelde bestanden (`PRIVACY.md`, `AppStore/`, het icoon) bestaan maar één keer.

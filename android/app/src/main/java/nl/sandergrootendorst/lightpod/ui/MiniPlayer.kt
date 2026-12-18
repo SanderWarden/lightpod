@@ -368,7 +368,15 @@ private fun BoxScope.NotesSheet(html: String, tallest: Dp, onClose: () -> Unit) 
     }
 }
 
-/** De knop "…" in het afspeelblad: shownotes, in of uit de playlist, en downloaden of de download verwijderen. */
+/**
+ * De knop "…" in het afspeelblad: shownotes, in of uit de playlist, en downloaden of de download verwijderen. Sinds
+ * iOS 4a16bcc staat er alleen wat nu kan, in plaats van grijze knoppen:
+ * - "Show notes" alleen als er shownotes zijn (niet alleen witruimte);
+ * - zodra de playlist gelezen is: "Remove from playlist", of "Add to playlist" als de bibliotheek geladen is. Dat
+ *   laatste downloadt de aflevering ook (queueForListening);
+ * - als de bibliotheek geladen is en de aflevering niet bezig is: "Remove download", of "Download episode" ("Retry
+ *   download" na een mislukte poging, sinds iOS b29ff40).
+ */
 @Composable
 fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -380,43 +388,58 @@ fun EpisodeActions(episode: Episode, library: Library, onShowNotes: () -> Unit) 
             Icon(LightpodIcons.More, contentDescription = null, tint = MetaGray, modifier = Modifier.size(22.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.show_notes)) },
-                trailingIcon = { Icon(LightpodIcons.Notes, contentDescription = null) },
-                enabled = episode.notes != null,
-                onClick = {
-                    open = false
-                    onShowNotes()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)) },
-                trailingIcon = { Icon(if (added) LightpodIcons.ListCheck else LightpodIcons.ListAdd, contentDescription = null) },
-                onClick = {
-                    open = false
-                    library.startTogglePlaylist(episode)
-                },
-            )
-            DropdownMenuItem(
-                // Na een mislukte download "Retry download" (sinds iOS b29ff40).
-                text = { Text(stringResource(if (episode.id in library.failedDownloads) R.string.retry_download else R.string.download_episode)) },
-                trailingIcon = { Icon(LightpodIcons.DownloadLine, contentDescription = null) },
-                // Pas als de bibliotheek geladen is (sinds iOS f81db92).
-                enabled = library.isLoaded && !saved && !busy,
-                onClick = {
-                    open = false
-                    library.startDownload(episode)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.remove_download)) },
-                trailingIcon = { Icon(LightpodIcons.Trash, contentDescription = null) },
-                enabled = library.isLoaded && saved && !busy,
-                onClick = {
-                    open = false
-                    library.startRemove(episode)
-                },
-            )
+            if (!episode.notes.isNullOrBlank()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.show_notes)) },
+                    trailingIcon = { Icon(LightpodIcons.Notes, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onShowNotes()
+                    },
+                )
+            }
+            if (library.collectionsReady) {
+                if (added) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.remove_from_playlist)) },
+                        trailingIcon = { Icon(LightpodIcons.ListRemove, contentDescription = null) },
+                        onClick = {
+                            open = false
+                            library.startRemoveFromPlaylist(episode)
+                        },
+                    )
+                } else if (library.isLoaded) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.add_to_playlist)) },
+                        trailingIcon = { Icon(LightpodIcons.ListAdd, contentDescription = null) },
+                        onClick = {
+                            open = false
+                            library.startQueueForListening(episode)
+                        },
+                    )
+                }
+            }
+            if (library.isLoaded && !busy) {
+                if (saved) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.remove_download)) },
+                        trailingIcon = { Icon(LightpodIcons.Trash, contentDescription = null) },
+                        onClick = {
+                            open = false
+                            library.startRemove(episode)
+                        },
+                    )
+                } else {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (episode.id in library.failedDownloads) R.string.retry_download else R.string.download_episode)) },
+                        trailingIcon = { Icon(LightpodIcons.DownloadLine, contentDescription = null) },
+                        onClick = {
+                            open = false
+                            library.startDownload(episode)
+                        },
+                    )
+                }
+            }
         }
     }
 }
