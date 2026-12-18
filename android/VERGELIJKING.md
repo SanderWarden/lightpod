@@ -7,21 +7,20 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | iOS | Android | | ✓ |
 |---|---|---|---|
 | Geen grote titel en geen kaart bovenaan; de minispeler laat zien wat speelt. | Hetzelfde. | = | |
-| Zonder gevolgde podcasts én zonder downloads: "+ Add podcasts" en "You’re not following any podcasts yet.", tikken opent Shows (sinds `806eda2` niet meer als er downloads zijn; sinds `66903e2` rustig, wit op 25%, met een bakje). | Hetzelfde. | = | |
-| Lege tabbladen: één melding met pictogram, wit op 25%, op 39% van de hoogte, op Episodes, Playlists en Shows (sinds `806eda2`; kleur sinds `66903e2`, hoogte sinds `7b86d24`). | Hetzelfde; de pictogrammen zijn de Android-tegenhangers van de tabbladpictogrammen en de antenne. | ≈ | |
-| Klok in de kop: "Recently played", de laatste tien afgespeelde afleveringen, nieuwste eerst; tikken speelt en sluit het blad (sinds `66903e2`). | Hetzelfde, als eigen blad zoals het afspeelblad (Done, tikken erboven, omlaag vegen aan de kop of de terugknop sluit het); de klok is de Android-tegenhanger. | ≈ | |
+| Zonder gevolgde podcasts en zonder foutmelding: "+ Add podcasts" en "You’re not following any podcasts yet.", tikken opent Shows (sinds `66903e2` rustig, wit op 25%, met een bakje; sinds `4a16bcc` ook met downloads). | Hetzelfde. | = | |
+| Lege tabbladen: één melding met pictogram, wit op 25%, op 39% van de hoogte, op Episodes, Playlist en Shows (sinds `806eda2`; kleur sinds `66903e2`, hoogte sinds `7b86d24`). | Hetzelfde; de pictogrammen zijn de Android-tegenhangers van de tabbladpictogrammen en de antenne. | ≈ | |
+| Klok in de kop: "Recently played", de laatste tien afgespeelde afleveringen, nieuwste eerst; tikken speelt en sluit het blad (sinds `66903e2`). Met het hoesje als dat al op het toestel staat (sinds `4a16bcc`); naar rechts vegen zet hem in de playlist. | Hetzelfde, als eigen blad zoals het afspeelblad (Done, tikken erboven, omlaag vegen aan de kop of de terugknop sluit het); de klok is de Android-tegenhanger. | ≈ | |
 | Recent Episodes: nieuwste eerst, 50 per keer, "Show More Episodes". | Hetzelfde. | = | |
-| Geen knoppen achter een regel. Doorvegen over minstens de halve breedte: naar rechts in de playlist en downloaden; naar links Dismiss in Recent Episodes, elders de download verwijderen (of zonder download uit de playlist). Meteen, zonder Undo en zonder dat de regel meeschuift (sinds `7b86d24`). | Hetzelfde; TalkBack biedt dezelfde acties aan. | = | |
+| Veegknoppen van het systeem, één per kant (sinds `1b68762`): naar rechts "Add to playlist" of "Download" (in de playlist en downloaden); naar links "Dismiss" in Recent Episodes, elders "Remove from playlist" of "Remove download". Doorvegen voert de knop meteen uit, zonder Undo. | Zelf getekend, want Android heeft geen veegknoppen voor lijsten; doorvegen vanaf 60% van de breedte. TalkBack biedt dezelfde knoppen aan als acties. | ≈ | |
 | Wegvegen wordt eerst bewaard; daarna laadt de lijst één keer opnieuw. Lukt bewaren niet, dan komt de aflevering terug met een melding (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Een aflevering blijft een maand zichtbaar (zonder datum: vanaf de eerste keer gezien); beluisterde blijven staan. | Hetzelfde (zelfde SQL). | = | |
 | Handmatig verversen met de knop of door omlaag te trekken. Tijdens verversen is er een stopknop. | Hetzelfde. | = | |
 | De verversknop is tekst: "Pull to refresh", of "Cancel" tijdens verversen; alleen als er iets te verversen is (sinds `b29ff40`). | Hetzelfde; TalkBack noemt hem "Check for new episodes" of "Stop refreshing", zoals VoiceOver. | = | |
-| "Downloads (n)" in de kop: alleen de downloads, zonder Recent Episodes (sinds `b29ff40`). | Hetzelfde. | = | |
+| Geen lijst Downloads en geen "Downloads (n)" meer: downloads staan in de playlist (sinds `4a16bcc`). | Hetzelfde. | = | |
 | Eén teken bij verversen: na omlaag trekken het trekrondje, na de knop een wieltje midden in beeld, zonder tekst (sinds `12b5d1c`). | Hetzelfde. | = | |
-| Downloads: alle downloads, nieuwste eerst. | Hetzelfde. | = | |
 | Foutmeldingen als grijze tekst onderaan. | Hetzelfde, dezelfde zinnen. | = | |
-| Lukt het openen van de bibliotheek niet: de fout met Try again (sinds `f81db92`). Recent Episodes en Shows wachten niet op het nakijken van de downloads. | Hetzelfde. | = | |
-| Downloaden en verwijderen kan pas als de bibliotheek geladen is (sinds `f81db92`). | Hetzelfde; naar rechts vegen doet tot dan niets, en de knoppen in het afspeelblad zijn grijs. | = | |
+| Lukt het openen van de bibliotheek niet: de fout met Try again (sinds `f81db92`). Recent Episodes wacht niet op het nakijken van de downloads; Shows en Playlist sinds `4a16bcc` wel. | Hetzelfde. | = | |
+| Downloaden en verwijderen kan pas als de bibliotheek geladen is (sinds `f81db92`). | Hetzelfde; tot dan is er geen veegknop naar rechts en staan die knoppen niet in het menu van het afspeelblad. | = | |
 
 ## Podcasts
 
@@ -42,11 +41,12 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 |---|---|---|---|
 | Volgorde van toevoegen. | Hetzelfde. | = | |
 | Edit (vanaf twee): slepen in een andere volgorde, bewaard (sinds `3704d72`). | Hetzelfde, met een greep rechts; TalkBack heeft Move up en Move down. | = | |
-| Naar links doorvegen haalt uit de playlist; in Edit kun je niet vegen (sinds `7b86d24`). | Hetzelfde. | = | |
+| Naar links vegen: "Remove from playlist"; in Edit kun je niet vegen (sinds `1b68762`). | Hetzelfde. | = | |
+| Een nieuwe download komt achteraan in de playlist; downloads van eerder gaan er bij de eerste start eenmalig in (sinds `4a16bcc`). | Hetzelfde. | = | |
 | Slepen telt niet als de playlist intussen veranderde (sinds `a2cdfa2`). | Hetzelfde. | = | |
 | Vanuit de playlist: na afloop de volgende. | Hetzelfde, ook met het scherm uit (daarvoor een Android-maatregel, PLAN.md hoofdstuk 3 punt 9). | = | |
 | "Play next": direct na wat er speelt, één tegelijk, "Cancel play next" zet terug (sinds `b29ff40`). | Hetzelfde. | = | |
-| Een afgelopen aflevering gaat uit de playlist, uit elke lijst (sinds `b29ff40`). | Hetzelfde. | = | |
+| Een afgelopen aflevering gaat uit de playlist, uit elke lijst (sinds `b29ff40`), en zijn download wordt verwijderd, ook als die nog liep (sinds `4a16bcc`). | Hetzelfde. | = | |
 | Lukt bewaren niet, dan komt de bewaarde playlist terug met een melding (sinds `b29ff40`). | Hetzelfde. | = | |
 | Na een herstart verder in dezelfde lijst (sinds `50d7d2f`). | Hetzelfde. | = | |
 
@@ -57,7 +57,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Tikken speelt; tikken op wat speelt pauzeert. | Hetzelfde. | = | |
 | Hoesje van de podcast (56 punten) voor de titel, compacte regel (sinds `939ce3c`). | Hetzelfde. | = | |
 | Rondje met afspelen/pauze links; wat speelt heeft een teal titel. | Hetzelfde. | = | |
-| + / ✓ / – voor de playlist. | Hetzelfde. | = | |
+| Een playlist-teken als de aflevering in de playlist staat, niet in de playlist zelf (sinds `4a16bcc`). | Hetzelfde. | = | |
 | Downloadknop met wieltje, daarna een mint pijltje; prullenbak. | Hetzelfde. Het wieltje is het Android-wieltje. | ≈ | |
 | Na een mislukte download heet de knop "Retry download" (sinds `b29ff40`). | Hetzelfde. | = | |
 | Een bewaarde plek: "Resume · N min in" (of "Resume") in plaats van de datum; de resterende minuten alleen zolang hij speelt (sinds `b29ff40`). | Hetzelfde. | = | |
@@ -85,6 +85,7 @@ Voor de vergelijkingsronde met Sander. Links het gedrag van de iOS-app (PLAN.md,
 | Na 5 minuten luisteren tussentijds opslaan; op de achtergrond met een markering. | Hetzelfde (`PlayerMessage` van ExoPlayer). | = | |
 | "Couldn’t play episode" en Retry. | Hetzelfde. | = | |
 | Een download die niet speelt: "Couldn’t play the downloaded file." en Retry met "Download again" of "Stream episode" (sinds `b29ff40`). | Hetzelfde. | = | |
+| "…" in het afspeelblad toont alleen wat kan: "Show notes" (alleen met shownotes), "Add to playlist" of "Remove from playlist", "Download episode" of "Remove download" (sinds `4a16bcc`). | Hetzelfde. | = | |
 | Afspeelblad: "Up next: …" of "Stops after this episode", 12 punten onder de knoppen (sinds `806eda2`); tikken op de podcast opent hem op Shows (sinds `b29ff40`). | Hetzelfde. | = | |
 | Geen geluid binnen 15 seconden na het starten: Retry (sinds `f81db92`). | Hetzelfde. | = | |
 | Het laden begint al terwijl de bewaarde plek gelezen wordt; vooruit of terug tijdens het starten gaat niet verloren (sinds `f81db92`). | Hetzelfde. | = | |

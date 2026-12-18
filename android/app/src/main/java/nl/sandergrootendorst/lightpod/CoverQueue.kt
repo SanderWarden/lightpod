@@ -37,6 +37,11 @@ class CoverQueue<T : Any>(
     /** Het hoesje [key] als het al in het geheugen staat. */
     fun cached(key: String): T? = images[key]
 
+    /** Bewaart een hoesje dat buiten de rij om geladen is (localOnly op iOS, sinds 4a16bcc) in het geheugen. */
+    fun store(key: String, image: T) {
+        images[key] = image
+    }
+
     /**
      * Het hoesje [key]: uit het geheugen, of in de rij om te laden met [load]. Geeft null als het niet
      * lukte, of als het kort geleden ook al niet lukte.

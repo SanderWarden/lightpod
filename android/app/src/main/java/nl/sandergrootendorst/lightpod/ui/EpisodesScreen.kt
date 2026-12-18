@@ -44,10 +44,7 @@ import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
 import nl.sandergrootendorst.lightpod.PlaybackSource
 import nl.sandergrootendorst.lightpod.R
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 
 /** De inhoud is hooguit 520 punten breed, zoals op iOS (voor tablets). */
@@ -58,7 +55,7 @@ private data class RecentQuery(val version: Int, val date: Long, val history: In
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean, onAddPodcasts: () -> Unit) {
+fun EpisodesScreen(library: Library, playback: Playback, onAddPodcasts: () -> Unit) {
     val recent = remember { RecentRows() }
     val showsRecent = library.isLoaded && library.follows.isNotEmpty()
     val date = library.listDate
@@ -75,8 +72,8 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
         recent.load(library, playback, date) { currentQuery == query }
     }
 
-    // Volg je niets, dan geen Recent Episodes. Sinds iOS b29ff40 toont "Downloads (n)" in de kop alleen de downloads.
-    val showsRecentList = !onlyDownloads && !(library.isLoaded && library.follows.isEmpty())
+    // Volg je niets, dan geen Recent Episodes.
+    val showsRecentList = !(library.isLoaded && library.follows.isEmpty())
 
     // Eén teken dat er ververst wordt (sinds iOS 12b5d1c): na omlaag trekken het trekrondje bovenaan, na de
     // knop in de kop een los wieltje midden in beeld. Omlaag trekken tijdens verversen neemt het over.
@@ -125,29 +122,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
                     }
                 }
             }
-            // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
-            if (library.saved.isNotEmpty()) {
-                // Een kleine kop met het aantal; naar links vegen verwijdert de download.
-                item {
-                    Row(Modifier.content().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.downloads),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f).semantics { heading() },
-                        )
-                        Text(library.saved.size.toString(), fontSize = 12.sp, color = MetaGray)
-                    }
-                }
-                items(library.saved, key = { "download:" + it.id }) { episode ->
-                    Box(Modifier.content()) {
-                        EpisodeRow(episode, playback, library, select = { selected ->
-                            playback.select(selected, PlaybackSource.Downloads)
-                        })
-                    }
-                }
-            }
+            // Sinds iOS 4a16bcc staan de downloads niet meer onder Episodes: ze horen bij de playlist.
             library.message?.let { message ->
                 item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
             }
@@ -157,18 +132,17 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
         }
         // Over de lijst heen (de overlay op iOS), één van drie:
         // - verversen via de knop: alleen een wieltje midden in beeld, zonder tekst; tikken gaat erdoorheen naar de lijst;
-        // - je volgt niets en hebt geen downloads: de uitnodiging (sinds iOS 5185960). Sinds iOS 806eda2 alleen
-        //   dan; met downloads staat er geen uitnodiging meer boven de lijst;
-        // - Recent Episodes is leeg en er is verder niets: "Episodes from podcasts you follow appear here." met
+        // - je volgt niets en er is geen melding: de uitnodiging (sinds iOS 5185960; sinds iOS 4a16bcc ook met
+        //   downloads, want die staan niet meer onder Episodes);
+        // - Recent Episodes is leeg en er is geen melding: "Episodes from podcasts you follow appear here." met
         //   een pictogram (sinds iOS 806eda2; daarvoor een grijze regel in de lijst).
         // De uitnodiging en de melding staan sinds iOS 7b86d24 op 39% van de hoogte (EmptyMessagePosition).
         when {
             library.refreshing && !pulling ->
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp), strokeWidth = 2.dp, color = Secondary)
-            library.isLoaded && library.follows.isEmpty() && library.saved.isEmpty() ->
+            library.isLoaded && library.follows.isEmpty() && library.message == null && playback.message == null ->
                 AddPodcastsInvitation(onAddPodcasts)
-            library.isLoaded && !onlyDownloads && !pulling && recent.rows.isEmpty() && library.saved.isEmpty() &&
-                library.message == null && playback.message == null ->
+            library.isLoaded && !pulling && recent.rows.isEmpty() && library.message == null && playback.message == null ->
                 EmptyTabMessage(LightpodIcons.Inbox, stringResource(R.string.recent_empty))
         }
     }

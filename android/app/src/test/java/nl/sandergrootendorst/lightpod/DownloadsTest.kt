@@ -4,7 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -77,6 +79,12 @@ class DownloadsTest {
                     exchange.responseHeaders.add("Location", path.replace("/moved/", "/audio/"))
                     exchange.sendResponseHeaders(302, -1)
                     exchange.close()
+                }
+                path.startsWith("/slow/") -> {
+                    // De audio, maar pas na een korte pauze: een download die nog bezig is.
+                    Thread.sleep(400)
+                    exchange.sendResponseHeaders(200, audio.size.toLong())
+                    exchange.responseBody.use { it.write(audio) }
                 }
                 path.startsWith("/partial/") -> {
                     exchange.sendResponseHeaders(206, audio.size.toLong())
@@ -174,18 +182,19 @@ class DownloadsTest {
         assertEquals("geen halve bestanden achtergebleven", emptyList<String>(), leftovers())
     }
 
-    // Sinds iOS 7b86d24: naar rechts doorvegen zet de aflevering achteraan in de playlist en downloadt hem.
+    // Sinds iOS 7b86d24: naar rechts doorvegen zet de aflevering achteraan in de playlist en downloadt hem
+    // (queueForListening sinds iOS 4a16bcc).
 
     @Test
     fun swipingRightAddsToThePlaylistAndDownloads() = runBlocking {
         val library = library()
         val first = episode(1)
-        library.startAddToPlaylistAndDownload(first).join()
+        library.startQueueForListening(first).join()
         assertEquals(listOf(first.id), library.playlist.map { it.id })
         assertEquals(setOf(first.id), library.savedIDs)
         assertArrayEquals(audio, downloads.location(first.url).readBytes())
 
-        library.startAddToPlaylistAndDownload(first).join()
+        library.startQueueForListening(first).join()
         assertEquals("niet dubbel in de playlist", listOf(first.id), library.playlist.map { it.id })
         assertEquals(listOf(first.id), library.saved.map { it.id })
     }
@@ -197,9 +206,105 @@ class DownloadsTest {
         val second = episode(2)
         library.togglePlaylist(first)
         library.togglePlaylist(second)
-        library.startAddToPlaylistAndDownload(first).join()
+        library.startQueueForListening(first).join()
         assertEquals("de volgorde blijft", listOf(first.id, second.id), library.playlist.map { it.id })
         assertEquals(setOf(first.id), library.savedIDs)
+    }
+
+    // Sinds iOS 4a16bcc horen downloads in de playlist, en ruimt afluisteren de download op.
+
+    @Test
+    fun aNewDownloadJoinsThePlaylist() = runBlocking {
+        val library = library()
+        val first = episode(1)
+        val second = episode(2)
+        library.togglePlaylist(second)
+        library.download(first)
+        assertEquals(listOf(second.id, first.id), library.playlist.map { it.id })
+        library.download(second)
+        assertEquals("stond er al in: blijft op zijn plek", listOf(second.id, first.id), library.playlist.map { it.id })
+        assertEquals(listOf(second.id, first.id), library.archive.restoreCollections().second.map { it.id })
+    }
+
+    @Test
+    fun downloadingAgainDoesNotJoinThePlaylist() = runBlocking {
+        val library = library()
+        val first = episode(1)
+        library.download(first)
+        library.removeFromPlaylist(first)
+        assertTrue(library.download(first, replacing = true))
+        assertTrue(library.playlist.isEmpty())
+    }
+
+    @Test
+    fun finishingLeavesThePlaylistAndDeletesTheDownload() = runBlocking {
+        val library = library()
+        val first = episode(1)
+        library.queueForListening(first)
+        assertEquals(setOf(first.id), library.savedIDs)
+        library.finishListening(first)
+        assertTrue(library.playlist.isEmpty())
+        assertTrue(library.savedIDs.isEmpty())
+        assertFalse(downloads.location(first.url).exists())
+        assertTrue(library.archive.restoreCollections().first.isEmpty())
+    }
+
+    @Test
+    fun finishingDuringTheDownloadDeletesItWhenDone() = runBlocking {
+        val library = Library(EpisodeArchive(JdbcSql()), this, downloads, io = Dispatchers.Default)
+        library.loadIfNeeded()
+        val item = episode(1, path = "slow")
+        val job = launch { library.download(item) }
+        withTimeout(5_000) { while (item.id !in library.busy) delay(5) }
+        library.finishListening(item)
+        job.join()
+        withTimeout(5_000) { while (item.id in library.savedIDs || item.id in library.busy) delay(5) }
+        assertTrue("niet opnieuw in de playlist", library.playlist.isEmpty())
+        assertFalse(downloads.location(item.url).exists())
+        assertTrue(library.archive.restoreCollections().first.isEmpty())
+    }
+
+    @Test
+    fun aFinishedEpisodeLosesItsDownload() = runBlocking {
+        val library = library()
+        val first = episode(1)
+        val second = episode(2)
+        library.queueForListening(first)
+        library.queueForListening(second)
+        val player = FakePlayer()
+        val playback = Playback(library.archive, player, MemorySettings(), this, startingDelayMs = 50, downloads = downloads)
+            .also { it.attach(library) }
+        playback.select(first, PlaybackSource.Playlist)
+        playback.awaitHistory()
+        player.sound()
+        player.listener?.onEnded()
+        playback.awaitAdvance()
+        playback.awaitHistory()
+        assertEquals("verder in de playlist", second.url, playback.episode?.url)
+        withTimeout(5_000) { while (first.id in library.savedIDs || first.id in library.busy) delay(5) }
+        assertEquals(listOf(second.id), library.playlist.map { it.id })
+        assertFalse(downloads.location(first.url).exists())
+        assertTrue("de volgende houdt zijn download", downloads.location(second.url).exists())
+        playback.pause()
+    }
+
+    @Test
+    fun downloadsFromBeforeJoinThePlaylistOnceOnStart() = runBlocking {
+        val archive = EpisodeArchive(JdbcSql())
+        val older = episode(1)
+        val newer = episode(2)
+        // Downloads van vóór deze versie: wel in de lijst downloads en op het toestel, niet in de playlist.
+        for (item in listOf(older, newer)) {
+            archive.insertItem(item, EpisodeArchive.Collection.Downloads)
+            downloads.location(item.url).apply { parentFile!!.mkdirs() }.writeBytes(audio)
+        }
+        val first = library(archive)
+        assertEquals("nieuwste eerst, zoals de downloads", listOf(newer.id, older.id), first.playlist.map { it.id })
+        assertEquals(listOf(newer.id, older.id), archive.restoreCollections().second.map { it.id })
+        first.removeFromPlaylist(newer)
+        val restarted = library(archive)
+        assertEquals("de omzetting gebeurt maar één keer", listOf(older.id), restarted.playlist.map { it.id })
+        assertEquals(setOf(older.id, newer.id), restarted.savedIDs)
     }
 
     @Test

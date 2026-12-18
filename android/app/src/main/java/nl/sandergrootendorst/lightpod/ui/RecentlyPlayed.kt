@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,8 +64,8 @@ import kotlin.math.roundToInt
 // Tegenhanger van RecentlyPlayedList in ContentView.swift (sinds iOS 66903e2, build 26): een blad met de laatste
 // tien afleveringen die je hebt afgespeeld, nieuwste eerst. Het opent met de klok in de kop van Episodes.
 // - tikken speelt de aflevering, met de rest van deze lijst (van oud naar nieuw) als vervolg, en sluit het blad;
-// - helemaal naar rechts vegen zet hem in de playlist en downloadt hem (EpisodeSwipe, sinds iOS 7b86d24);
-//   naar links vegen doet hier niets;
+// - naar rechts vegen toont "Add to playlist" (of "Download"): in de playlist en downloaden (EpisodeSwipe);
+//   naar links vegen doet hier niets. Sinds iOS 4a16bcc met het hoesje ervoor, alleen als dat al op het toestel staat;
 // - de lijst laadt opnieuw zodra er iets bijkomt (recentPlaysVersion), en leest de opslag niet op de hoofdthread.
 // Op iOS is het een systeemblad met de titel en "Done" in een navigatiebalk; hier een eigen blad zoals het
 // afspeelblad: "Done", tikken boven het blad, omlaag vegen aan de kop en de terugknop sluiten het.
@@ -161,40 +161,50 @@ fun RecentlyPlayedSheet(playback: Playback, library: Library, onClose: () -> Uni
     }
 }
 
-/** Een regel: de titel (hooguit twee regels) en de podcast eronder. */
+/**
+ * Een regel: het hoesje (sinds iOS 4a16bcc, 44 punten, alleen als het al op het toestel staat), de titel (hooguit
+ * twee regels) en de podcast eronder. Naar rechts vegen zet hem in de playlist en downloadt hem; naar links niets.
+ */
 @Composable
 private fun RecentlyPlayedRow(episode: Episode, library: Library, onClick: () -> Unit) {
-    val canAdd = library.canAddAndDownload(episode)
-    val addAndDownloadLabel = stringResource(R.string.add_to_playlist_and_download)
-    val swipeRight by rememberUpdatedState(if (canAdd) fun() { library.startAddToPlaylistAndDownload(episode) } else null)
+    val added = episode.id in library.playlistIDs
+    val addLabel = stringResource(if (added) R.string.download else R.string.add_to_playlist)
+    val leading = if (library.canAddAndDownload(episode)) {
+        RowAction(addLabel, if (added) LightpodIcons.DownloadLine else LightpodIcons.ListAdd, destructive = false) {
+            library.startQueueForListening(episode)
+        }
+    } else null
+    val swipe = rememberRowSwipeState()
     Box(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .episodeSwipe(enabled = true, left = {}, right = { swipeRight?.invoke() })
-                .semantics {
-                    customActions = listOfNotNull(
-                        CustomAccessibilityAction(addAndDownloadLabel) {
-                            library.startAddToPlaylistAndDownload(episode)
-                            true
-                        }.takeIf { canAdd },
+        SwipeActionsRow(swipe, leading, trailing = null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        customActions = listOfNotNull(
+                            leading?.let { action -> CustomAccessibilityAction(action.label) { action.run(); true } },
+                        )
+                    }
+                    .clickable(role = Role.Button) { if (swipe.isOpen) swipe.close() else onClick() }
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoverThumbnail(library, episode.coverFile, episode.coverURL, size = 44.dp, localOnly = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        episode.title,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    Text(episode.show, fontSize = 12.sp, lineHeight = 16.sp, color = MetaGray)
                 }
-                .clickable(role = Role.Button, onClick = onClick)
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                episode.title,
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(episode.show, fontSize = 12.sp, lineHeight = 16.sp, color = MetaGray)
+            }
         }
         Box(
             Modifier

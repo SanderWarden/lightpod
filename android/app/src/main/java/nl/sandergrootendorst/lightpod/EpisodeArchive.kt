@@ -7,7 +7,8 @@ import java.util.Calendar
 // Verschil: Android 8 heeft SQLite 3.18 en kent nog geen UPSERT (ON CONFLICT … DO UPDATE).
 // Die queries zijn omgeschreven naar INSERT OR IGNORE + UPDATE, of naar een losse INSERT of UPDATE,
 // met hetzelfde aantal gewijzigde rijen als op iOS.
-// Er zijn geen migraties: Android begint schoon (PLAN.md, hoofdstuk 3).
+// Er zijn geen migraties van oude iOS-gegevens: Android begint schoon (PLAN.md, hoofdstuk 3). Alleen migratie 5
+// (de downloads in de playlist, sinds iOS 4a16bcc) geldt ook voor Android.
 
 /** De database zelf. Op de telefoon Androids SQLite (AndroidDatabase.kt), in de tests een gewone SQLite. */
 interface Sql {
@@ -56,6 +57,9 @@ class EpisodeArchive(private val db: Sql) {
             "CREATE INDEX IF NOT EXISTS collection_order ON collection_items(collection,ordinal)",
             // De aflevering die met "Play next" als volgende staat (sinds iOS b29ff40; databaseversie 3 op Android).
             "CREATE TABLE IF NOT EXISTS next_pick(slot INTEGER PRIMARY KEY CHECK(slot=1), audio TEXT NOT NULL, originalIndex INTEGER)",
+            // Welke eenmalige omzettingen al gedaan zijn, met dezelfde nummers als op iOS. Android kent alleen 5:
+            // de downloads in de playlist (sinds iOS 4a16bcc; databaseversie 5 op Android).
+            "CREATE TABLE IF NOT EXISTS migration(version INTEGER PRIMARY KEY)",
         )
 
         /** Seconden als tekst zonder E-notatie, zoals iOS de waarden als tekst meegeeft. */
@@ -232,6 +236,19 @@ class EpisodeArchive(private val db: Sql) {
                 if (old != new) db.execute(update, listOf(new.toString(), (-old).toString()))
             }
         }
+    }
+
+    /**
+     * Eenmalig (migratie 5, migrateDownloadedPlaylistItems op iOS, sinds 4a16bcc): elke download die nog niet in de
+     * playlist staat, komt er achteraan bij, in de volgorde van [downloads]. Geeft de afleveringen die erbij kwamen;
+     * de tweede keer niets.
+     */
+    @Synchronized
+    fun migrateDownloadedPlaylistItems(downloads: List<Episode>): List<Episode> = db.transaction {
+        if (db.query("SELECT 1 FROM migration WHERE version=5") { true }.isNotEmpty()) return@transaction emptyList()
+        val appended = downloads.filter { insertItem(it, Collection.Playlist) > 0 }
+        db.execute("INSERT INTO migration VALUES(5)")
+        appended
     }
 
     /** Zet een aflevering achteraan in een lijst. Geeft 0 als hij er al in stond. */

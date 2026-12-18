@@ -76,7 +76,7 @@ import androidx.compose.ui.unit.sp
 private enum class Destination(@StringRes val title: Int, val icon: ImageVector) {
     Episodes(R.string.tab_episodes, LightpodIcons.Inbox),
     Podcasts(R.string.tab_shows, LightpodIcons.Antenna),
-    Playlist(R.string.tab_playlists, LightpodIcons.QueueMusic),
+    Playlist(R.string.tab_playlist, LightpodIcons.QueueMusic),
 }
 
 @Composable
@@ -127,11 +127,6 @@ fun LightpodApp(library: Library, playback: Playback) {
         val canEditPlaylist = destination == Destination.Playlist && library.playlist.size > 1
         LaunchedEffect(canEditPlaylist) { if (!canEditPlaylist) playlistEditing = false }
 
-        // "Downloads (n)" in de kop van Episodes: alleen de downloads (sinds iOS b29ff40). Zijn er geen downloads
-        // meer, dan gaat het weer uit.
-        var onlyDownloads by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(library.saved.isEmpty()) { if (library.saved.isEmpty()) onlyDownloads = false }
-
         // Het afspeelblad ligt over de tabbladen heen; de terugknop sluit het eerst.
         var playerOpen by rememberSaveable { mutableStateOf(false) }
         val showsPlayer = playerOpen && playback.episode != null
@@ -165,8 +160,6 @@ fun LightpodApp(library: Library, playback: Playback) {
                             library,
                             editing = if (canEditPlaylist) playlistEditing else null,
                             onEdit = { playlistEditing = !playlistEditing },
-                            onlyDownloads = onlyDownloads,
-                            onToggleDownloads = { onlyDownloads = !onlyDownloads },
                             onRecentlyPlayed = { recentPlaysOpen = true },
                         )
                     }
@@ -181,8 +174,9 @@ fun LightpodApp(library: Library, playback: Playback) {
                             // Kon de bibliotheek niet open, dan de melding met "Try again", op elk tabblad (sinds iOS f81db92).
                             loadError != null -> LibraryUnavailable(loadError) { scope.launch { library.loadIfNeeded() } }
                             destination == Destination.Episodes ->
-                                EpisodesScreen(library, playback, onlyDownloads, onAddPodcasts = { select(Destination.Podcasts) })
-                            // Shows en Playlists wachten niet tot de downloads op het toestel nagekeken zijn (sinds iOS f81db92).
+                                EpisodesScreen(library, playback, onAddPodcasts = { select(Destination.Podcasts) })
+                            // Shows en Playlist wachten tot de playlist gelezen is, sinds iOS 4a16bcc ook tot de downloads op
+                            // het toestel nagekeken zijn (die komen in de playlist); het indexeren wachten ze niet af.
                             !library.collectionsReady -> Box(Modifier.padding(top = 24.dp)) {
                                 Progress(stringResource(R.string.loading_library))
                             }
@@ -230,8 +224,9 @@ fun LightpodApp(library: Library, playback: Playback) {
 }
 
 /**
- * De kop bovenaan: de naam van het tabblad, op Episodes de klok voor "Recently played", "Downloads (n)" en de knop
- * om te verversen of te stoppen, en op Playlists vanaf twee afleveringen Edit/Done ([editing] is dan niet null).
+ * De kop bovenaan: de naam van het tabblad, op Episodes de klok voor "Recently played" en de knop om te verversen
+ * of te stoppen, en op Playlist vanaf twee afleveringen Edit/Done ([editing] is dan niet null). "Downloads (n)" is
+ * er sinds iOS 4a16bcc niet meer: de downloads staan in de playlist.
  */
 @Composable
 private fun Header(
@@ -239,8 +234,6 @@ private fun Header(
     library: Library,
     editing: Boolean?,
     onEdit: () -> Unit,
-    onlyDownloads: Boolean,
-    onToggleDownloads: () -> Unit,
     onRecentlyPlayed: () -> Unit,
 ) {
     Row(
@@ -275,22 +268,6 @@ private fun Header(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(LightpodIcons.History, contentDescription = null, tint = MetaGray, modifier = Modifier.size(14.dp))
-            }
-        }
-        // Sinds iOS b29ff40: "Downloads (n)" zet de lijst op alleen downloads; aan is mint.
-        if (destination == Destination.Episodes && library.saved.isNotEmpty()) {
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .selectable(selected = onlyDownloads, role = Role.Button, onClick = onToggleDownloads)
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(R.string.downloads_count, library.saved.size),
-                    fontSize = 12.sp,
-                    color = if (onlyDownloads) Mint else MetaGray,
-                )
             }
         }
         // Sinds iOS b29ff40 tekst in plaats van het pictogram: "Pull to refresh", of "Cancel" tijdens verversen. De knop

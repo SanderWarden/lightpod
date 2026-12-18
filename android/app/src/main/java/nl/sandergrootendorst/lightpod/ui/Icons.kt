@@ -143,13 +143,22 @@ object LightpodIcons {
         "M6,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z",
     )
 
+    /** xmark: Dismiss, uit Recent Episodes halen. */
+    val Close = icon(
+        "Close",
+        "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+    )
+
+    /** Lijst met een min: uit de playlist halen (text.badge.minus op iOS). */
+    val ListRemove = icon("ListRemove", "M14,10H3v2h11V10zM14,6H3v2h11V6zM3,16h7v-2H3V16zM12,14h10v2H12V14z")
+
     /** Tabblad Episodes (inbox). */
     val Inbox = icon(
         "Inbox",
         "M19,3H4.99C3.88,3 3.01,3.89 3.01,5L3,19c0,1.1 0.88,2 1.99,2H19c1.1,0 2,-0.9 2,-2V5C21,3.89 20.1,3 19,3zM19,15h-4c0,1.66 -1.35,3 -3,3s-3,-1.34 -3,-3H4.99V5H19V15z",
     )
 
-    /** Tabblad Playlists. */
+    /** Tabblad Playlist. */
     val QueueMusic = icon(
         "QueueMusic",
         "M15,6H3v2h12V6zM15,10H3v2h12V10zM3,16h8v-2H3V16zM17,6v8.18C16.69,14.07 16.35,14 16,14c-1.66,0 -3,1.34 -3,3s1.34,3 3,3s3,-1.34 3,-3V8h3V6H17z",
