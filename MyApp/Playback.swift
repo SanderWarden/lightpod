@@ -66,6 +66,7 @@ import os
     private var stallTask: Task<Void, Never>?
     private var advanceTask: Task<Void, Never>?
     private let player: AVPlayer
+    private(set) var recentPlaysVersion = 0
     private(set) var historyVersion = 0
     private var nextAfterRemoval: URL?
     private(set) var resumePositions: [URL: Double] = [:]
@@ -430,7 +431,8 @@ import os
         lastMarked = episode.id
         enqueueHistory { [weak self] archive in
             do {
-                if try await archive.markHeard(episode.id) { self?.historyVersion += 1 }
+                if try await archive.markHeard(episode) { self?.historyVersion += 1 }
+                self?.recentPlaysVersion += 1
             } catch {
                 if self?.lastMarked == episode.id { self?.lastMarked = nil }
                 throw error

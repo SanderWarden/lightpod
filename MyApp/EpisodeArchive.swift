@@ -75,6 +75,7 @@ actor EpisodeArchive {
         CREATE TABLE IF NOT EXISTS validators(feed TEXT PRIMARY KEY REFERENCES podcasts(feed) ON DELETE CASCADE, etag TEXT, modified TEXT);
         CREATE INDEX IF NOT EXISTS episode_page ON episodes(feed,published DESC,audio DESC);
         CREATE TABLE IF NOT EXISTS hidden_recent(audio TEXT PRIMARY KEY) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS recent_plays(sequence INTEGER PRIMARY KEY, audio TEXT UNIQUE NOT NULL, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS history(audio TEXT PRIMARY KEY, position REAL NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS expires_index ON episodes(expires,audio);
         CREATE INDEX IF NOT EXISTS heard_index ON history(audio) WHERE heard=1;
@@ -299,12 +300,23 @@ actor EpisodeArchive {
         return sqlite3_changes(db) == 1
     }
 
-    func markHeard(_ url: URL) throws -> Bool {
+    func recentlyPlayed() throws -> [Episode] {
+        try decoded(Statement(database(), "SELECT payload FROM recent_plays ORDER BY sequence DESC LIMIT 10"))
+    }
+
+    func markHeard(_ episode: Episode) throws -> Bool {
         let db = try database()
-        let write = try Statement(db, "INSERT INTO history(audio,heard) VALUES(?,1) ON CONFLICT(audio) DO UPDATE SET heard=1 WHERE heard=0")
-        try write.bind([url.absoluteString])
-        try write.step()
-        return sqlite3_changes(db) == 1
+        return try transaction(db) {
+            let write = try Statement(db, "INSERT INTO history(audio,heard) VALUES(?,1) ON CONFLICT(audio) DO UPDATE SET heard=1 WHERE heard=0")
+            try write.bind([episode.id.absoluteString])
+            try write.step()
+            let newlyHeard = sqlite3_changes(db) == 1
+            let recent = try Statement(db, "INSERT OR REPLACE INTO recent_plays(audio,payload) VALUES(?,?)")
+            try recent.bind([episode.id.absoluteString, String(decoding: try encoder.encode(episode), as: UTF8.self)])
+            try recent.step()
+            try Statement(db, "DELETE FROM recent_plays WHERE sequence < (SELECT sequence FROM recent_plays ORDER BY sequence DESC LIMIT 1 OFFSET 9)").step()
+            return newlyHeard
+        }
     }
 
     func start(legacy: Data?) throws -> [FollowedPodcast] {

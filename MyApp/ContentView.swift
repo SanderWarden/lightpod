@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var destination: Destination = .episodes
     @State private var requestedShow: Episode?
     @State private var onlyDownloads = false
+    @State private var recentPlaysOpen = false
     @State private var playerOpen = false
 
     var body: some View {
@@ -56,6 +57,10 @@ struct ContentView: View {
             }
             .background(.black)
         }
+        .sheet(isPresented: $recentPlaysOpen) {
+            RecentlyPlayedList(playback: playback, library: library)
+                .preferredColorScheme(.dark)
+        }
         .sheet(isPresented: $playerOpen) {
             PlayerSheet(playback: playback, library: library) { episode in
                 playerOpen = false
@@ -93,6 +98,18 @@ struct ContentView: View {
             Spacer(minLength: 0)
             if destination == .playlist && library.playlist.count > 1 {
                 EditButton().environment(\.editMode, $playlistEditMode)
+            }
+            if destination == .episodes {
+                Button { recentPlaysOpen = true } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.caption)
+                        .foregroundStyle(Color.metaGray)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Recently played")
+                .help("Recently played")
             }
             if destination == .episodes && !library.saved.isEmpty {
                 Button {
@@ -185,21 +202,17 @@ struct ContentView: View {
         Button {
             destination = .podcasts
         } label: {
-            ZStack {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 134, weight: .light))
-                    .foregroundStyle(Color.lightpodAccent.opacity(0.13))
+            VStack(spacing: 12) {
+                Image(systemName: "tray")
+                    .font(.largeTitle)
                     .accessibilityHidden(true)
-                VStack(spacing: 8) {
-                    Label("Add podcasts", systemImage: "plus")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(Color.lightpodAccent.opacity(0.6))
-                    Text("You’re not following any podcasts yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.center)
+                Label("Add podcasts", systemImage: "plus")
+                    .font(.title2.weight(.semibold))
+                Text("You’re not following any podcasts yet.")
+                    .font(.subheadline)
             }
+            .foregroundStyle(Color.emptyStateText)
+            .multilineTextAlignment(.center)
             .padding()
             .frame(maxWidth: .infinity, minHeight: 180)
             .contentShape(Rectangle())
@@ -213,6 +226,54 @@ struct ContentView: View {
 
     private var podcasts: some View {
         CatalogView(library: library, playback: playback, requestedShow: $requestedShow, embedded: true, searching: $searching)
+    }
+}
+
+private struct RecentlyPlayedList: View {
+    let playback: Playback
+    let library: Library
+    @Environment(\.dismiss) private var dismiss
+    @State private var episodes: [Episode] = []
+    @State private var loaded = false
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            List(episodes) { episode in
+                Button {
+                    playback.selectPreview(episode, episodes: Array(episodes.reversed()))
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(episode.title).font(.headline).lineLimit(2)
+                        Text(episode.show).font(.caption).foregroundStyle(Color.metaGray)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .addToPlaylistSwipe(episode, library: library)
+            }
+            .listStyle(.plain)
+            .overlay {
+                if failed { Text("Couldn’t open your listening history.") }
+                else if loaded && episodes.isEmpty {
+                    EmptyTabMessage(icon: "clock.arrow.circlepath", title: "No recently played episodes yet.")
+                }
+            }
+            .navigationTitle("Recently played")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+        .task(id: playback.recentPlaysVersion) {
+            do {
+                let items = try await library.archive.recentlyPlayed()
+                guard !Task.isCancelled else { return }
+                episodes = items
+                loaded = true
+                failed = false
+            } catch { if !Task.isCancelled { failed = true } }
+        }
     }
 }
 
@@ -230,7 +291,7 @@ private struct EmptyTabMessage: View {
             if let detail { Text(detail).font(.subheadline) }
         }
         .multilineTextAlignment(.center)
-        .foregroundStyle(Color.metaGray)
+        .foregroundStyle(Color.emptyStateText)
         .padding()
         .frame(maxWidth: 350)
         .allowsHitTesting(false)
@@ -398,6 +459,21 @@ private extension Episode {
     var downloadRowID: DownloadRowID { DownloadRowID(audio: id) }
 }
 
+private extension View {
+    func addToPlaylistSwipe(_ episode: Episode, library: Library) -> some View {
+        swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if library.collectionsReady && !library.playlistIDs.contains(episode.id) {
+                Button {
+                    Task { await library.addToPlaylist(episode) }
+                } label: {
+                    Label("Add to playlist", systemImage: "text.badge.plus")
+                }
+                .tint(Color.lightpodAccent)
+            }
+        }
+    }
+}
+
 private struct EpisodeRow: View {
     var downloadList = false
     var inPlaylist = false
@@ -469,6 +545,7 @@ private struct EpisodeRow: View {
             }
         }
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
+        .addToPlaylistSwipe(episode, library: library)
         .swipeActions(edge: .trailing, allowsFullSwipe: removeRecent != nil || inPlaylist || (downloadList && saved)) {
             if inPlaylist {
                 Button(role: .destructive) { Task { await library.removeFromPlaylist(episode) } } label: {
@@ -604,7 +681,9 @@ private struct CatalogView: View {
                 }
             } label: {
                 Text(verbatim: country).font(.subheadline.bold())
+                    .foregroundStyle(Color.metaGray)
             }
+            .tint(Color.metaGray)
             .accessibilityLabel("Search region")
             .accessibilityValue(Self.regionName(country))
             TextField("Podcast name or RSS link", text: Binding(get: { query }, set: editQuery))
@@ -621,9 +700,9 @@ private struct CatalogView: View {
                 .accessibilityLabel("Clear search")
             }
             Button("Search", action: search)
-                .buttonStyle(.borderedProminent)
-                .tint(Color.lightpodAccent)
-                .foregroundStyle(.black)
+                .font(.subheadline.weight(.medium))
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
                 .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(12)
@@ -911,6 +990,7 @@ private struct CatalogView: View {
 //   playlist and the download.
 
 extension ShapeStyle where Self == Color {
+    static var emptyStateText: Color { .white.opacity(0.25) }
     /// The accent of the whole app in Ralf's design: a lighter blue-green (#63E6E2) than Apple's .mint.
     static var lightpodAccent: Color { Color(red: 99 / 255, green: 230 / 255, blue: 226 / 255) }
     /// Secondary details: show and date, unselected tabs, icons.

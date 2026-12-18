@@ -263,7 +263,12 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
     func togglePlaylist(_ episode: Episode) async {
         guard collectionsReady else { return }
         if playlistIDs.contains(episode.id) { await removeFromPlaylist(episode) }
-        else { await applyQueue(playlist + [episode], pick: nextPick, adding: episode).value }
+        else { await addToPlaylist(episode) }
+    }
+
+    func addToPlaylist(_ episode: Episode) async {
+        guard collectionsReady, !playlistIDs.contains(episode.id) else { return }
+        await applyQueue(playlist + [episode], pick: nextPick, adding: episode).value
     }
 
     func toggle(_ url: URL, title: String, episodes: [Episode], validators: FeedValidators = FeedValidators()) async {

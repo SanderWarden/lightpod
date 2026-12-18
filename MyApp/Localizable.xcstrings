@@ -43,6 +43,9 @@
     "Close show notes" : {
 
     },
+    "Couldn’t open your listening history." : {
+
+    },
     "Couldn’t play episode" : {
 
     },
@@ -50,6 +53,9 @@
 
     },
     "Dismiss" : {
+
+    },
+    "Done" : {
 
     },
     "Download" : {
@@ -106,6 +112,9 @@
     "No podcasts followed yet" : {
 
     },
+    "No recently played episodes yet." : {
+
+    },
     "Off" : {
 
     },
@@ -140,6 +149,9 @@
 
     },
     "Pull to refresh" : {
+
+    },
+    "Recently played" : {
 
     },
     "Remove" : {

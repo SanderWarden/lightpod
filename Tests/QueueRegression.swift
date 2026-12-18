@@ -77,6 +77,14 @@ import Foundation
         try await wait("finished episode removed") { !reopened.playlist.contains(b) }
         await reopened.flushQueueWrites()
         precondition(!model.active && model.episode?.id == b.id && player.currentItem == nil)
+        let recentArchive = EpisodeArchive(file: directory.appending(path: "recent.sqlite"))
+        let played = (1...12).map { index in
+            Episode(title: "Episode \(index)", show: "Fixture", url: directory.appending(path: "\(index).wav"))
+        }
+        for item in played { _ = try await recentArchive.markHeard(item) }
+        _ = try await recentArchive.markHeard(played[3])
+        let history = try await recentArchive.recentlyPlayed()
+        precondition(history == [played[3]] + played.suffix(10).reversed().filter { $0.id != played[3].id })
         print("Passed queue cancellation, reorder and restart, seek and switch, and sleep at episode end.")
     }
 }
