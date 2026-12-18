@@ -13,6 +13,9 @@
     "Add to playlist" : {
 
     },
+    "Add to playlist and download" : {
+
+    },
     "All Episodes" : {
 
     },
@@ -56,9 +59,6 @@
 
     },
     "Done" : {
-
-    },
-    "Download" : {
 
     },
     "Download again" : {
@@ -136,9 +136,6 @@
     "Playback position" : {
 
     },
-    "Playlist" : {
-
-    },
     "Playlists" : {
 
     },
@@ -152,9 +149,6 @@
 
     },
     "Recently played" : {
-
-    },
-    "Remove" : {
 
     },
     "Remove download" : {

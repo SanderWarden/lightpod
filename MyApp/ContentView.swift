@@ -205,6 +205,7 @@ struct ContentView: View {
             VStack(spacing: 12) {
                 Image(systemName: "tray")
                     .font(.largeTitle)
+                    .frame(height: 44)
                     .accessibilityHidden(true)
                 Label("Add podcasts", systemImage: "plus")
                     .font(.title2.weight(.semibold))
@@ -214,10 +215,11 @@ struct ContentView: View {
             .foregroundStyle(Color.emptyStateText)
             .multilineTextAlignment(.center)
             .padding()
-            .frame(maxWidth: .infinity, minHeight: 180)
+            .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(EmptyMessagePosition())
     }
 
     private var episodes: some View {
@@ -252,7 +254,7 @@ private struct RecentlyPlayedList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .addToPlaylistSwipe(episode, library: library)
+                .modifier(EpisodeSwipe(episode: episode, library: library))
             }
             .listStyle(.plain)
             .overlay {
@@ -277,6 +279,16 @@ private struct RecentlyPlayedList: View {
     }
 }
 
+private struct EmptyMessagePosition: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { area in
+            content
+                .frame(maxWidth: .infinity)
+                .padding(.top, area.size.height * 0.39)
+        }
+    }
+}
+
 private struct EmptyTabMessage: View {
     let icon: String
     let title: LocalizedStringKey
@@ -286,6 +298,7 @@ private struct EmptyTabMessage: View {
         VStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.largeTitle)
+                .frame(height: 44)
                 .accessibilityHidden(true)
             Text(title).font(.title3.bold())
             if let detail { Text(detail).font(.subheadline) }
@@ -294,6 +307,7 @@ private struct EmptyTabMessage: View {
         .foregroundStyle(Color.emptyStateText)
         .padding()
         .frame(maxWidth: 350)
+        .modifier(EmptyMessagePosition())
         .allowsHitTesting(false)
     }
 }
@@ -459,18 +473,42 @@ private extension Episode {
     var downloadRowID: DownloadRowID { DownloadRowID(audio: id) }
 }
 
-private extension View {
-    func addToPlaylistSwipe(_ episode: Episode, library: Library) -> some View {
-        swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if library.collectionsReady && !library.playlistIDs.contains(episode.id) {
-                Button {
-                    Task { await library.addToPlaylist(episode) }
-                } label: {
-                    Label("Add to playlist", systemImage: "text.badge.plus")
-                }
-                .tint(Color.lightpodAccent)
+private struct EpisodeSwipe: ViewModifier {
+    let episode: Episode
+    let library: Library
+    var removalLabel: LocalizedStringKey = "Dismiss"
+    var remove: (() -> Void)? = nil
+    @Environment(\.editMode) private var editMode
+    @State private var width: CGFloat = 0
+
+    private var canAdd: Bool {
+        library.isLoaded && (!library.playlistIDs.contains(episode.id) ||
+            (!library.savedIDs.contains(episode.id) && !library.busy.contains(episode.id)))
+    }
+
+    private func addAndDownload() {
+        Task {
+            await library.addToPlaylist(episode)
+            if library.playlistIDs.contains(episode.id) {
+                await library.download(episode)
             }
         }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                let dx = drag.translation.width
+                guard width > 0, abs(dx) >= width * 0.5,
+                      abs(dx) > 2 * abs(drag.translation.height) else { return }
+                if dx < 0 { remove?() }
+                else if canAdd { addAndDownload() }
+            }, isEnabled: editMode?.wrappedValue.isEditing != true)
+            .accessibilityActions {
+                if canAdd { Button("Add to playlist and download", action: addAndDownload) }
+                if let remove { Button(removalLabel, action: remove) }
+            }
     }
 }
 
@@ -545,40 +583,24 @@ private struct EpisodeRow: View {
             }
         }
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
-        .addToPlaylistSwipe(episode, library: library)
-        .swipeActions(edge: .trailing, allowsFullSwipe: removeRecent != nil || inPlaylist || (downloadList && saved)) {
-            if inPlaylist {
-                Button(role: .destructive) { Task { await library.removeFromPlaylist(episode) } } label: {
-                    Label("Remove from playlist", systemImage: "text.badge.minus")
-                }
-            }
-            if let removeRecent {
-                Button(role: .destructive, action: removeRecent) {
-                    Label("Dismiss", systemImage: "xmark")
-                }
-            }
-            if saved {
-                Button { Task { await library.remove(episode) } } label: {
-                    Label("Remove", systemImage: "trash")
-                }
-                .tint(Color.barBorder)
-            } else {
-                Button { Task { await library.download(episode) } } label: {
-                    Label(library.failedDownloads.contains(episode.id) ? "Retry download" : "Download", systemImage: "arrow.down.to.line")
-                }
-                .tint(Color.lightpodAccent)
-                .disabled(!library.isLoaded || busy)
-            }
-            if !inPlaylist {
-                Button { Task { await library.togglePlaylist(episode) } } label: {
-                    Label("Playlist", systemImage: added ? "text.badge.minus" : "text.badge.plus")
-                }
-                .tint(Color.barBorder)
-            }
-        }
+        .modifier(EpisodeSwipe(episode: episode, library: library, removalLabel: removalLabel, remove: removalAction))
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .listRowSeparatorTint(Color.rowDivider)
         .listRowBackground(Color.black)
+    }
+
+    private var removalLabel: LocalizedStringKey {
+        if removeRecent != nil { return "Dismiss" }
+        if inPlaylist || !library.savedIDs.contains(episode.id) { return "Remove from playlist" }
+        return "Remove download"
+    }
+
+    private var removalAction: (() -> Void)? {
+        if let removeRecent { return removeRecent }
+        if inPlaylist { return { Task { await library.removeFromPlaylist(episode) } } }
+        if library.savedIDs.contains(episode.id) { return { Task { await library.remove(episode) } } }
+        if library.playlistIDs.contains(episode.id) { return { Task { await library.removeFromPlaylist(episode) } } }
+        return nil
     }
 
     private var details: String {
@@ -771,14 +793,6 @@ private struct CatalogView: View {
                     .padding(.bottom, 16)
                     .frame(maxWidth: .infinity)
                 }
-                .overlay {
-                    if embedded && library.isLoaded && library.follows.isEmpty && query.isEmpty && shows.isEmpty &&
-                        !loading && message == nil && library.message == nil {
-                        EmptyTabMessage(icon: "antenna.radiowaves.left.and.right",
-                                        title: "No podcasts followed yet",
-                                        detail: "Search for a podcast and choose Follow to see its latest episodes.")
-                    }
-                }
                 .navigationDestination(isPresented: Binding(
                     get: { feedTitle != nil },
                     set: { showing in
@@ -874,6 +888,14 @@ private struct CatalogView: View {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
                 .background(.background)
+        }
+        .overlay {
+            if feedTitle == nil && embedded && library.isLoaded && library.follows.isEmpty && query.isEmpty && shows.isEmpty &&
+                !loading && message == nil && library.message == nil {
+                EmptyTabMessage(icon: "antenna.radiowaves.left.and.right",
+                                title: "No podcasts followed yet",
+                                detail: "Search for a podcast and choose Follow to see its latest episodes.")
+            }
         }
         .toolbar {
             if !embedded {
