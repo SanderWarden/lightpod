@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /** Androids ingebouwde SQLite, rechtstreeks: één bestand Lightpod.sqlite in de opslag van de app. */
 class AndroidDatabase(context: Context) : Sql {
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, "Lightpod.sqlite", null, 3) {
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, "Lightpod.sqlite", null, 4) {
         override fun onConfigure(db: SQLiteDatabase) {
             // Zoals de PRAGMA's in EpisodeArchive.swift: WAL en foreign keys.
             db.setForeignKeyConstraintsEnabled(true)
@@ -18,6 +18,7 @@ class AndroidDatabase(context: Context) : Sql {
         }
 
         // Versie 2 (iOS 21645f8): de tabel hidden_recent. Versie 3 (iOS b29ff40): de tabel next_pick voor "Play next".
+        // Versie 4 (iOS 66903e2): de tabel recent_plays voor "Recently played".
         // Alle opdrachten in SCHEMA zijn "IF NOT EXISTS",
         // dus opnieuw uitvoeren voegt alleen toe wat ontbreekt, net als iOS bij elke start.
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {

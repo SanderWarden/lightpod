@@ -1,23 +1,16 @@
 package nl.sandergrootendorst.lightpod.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -27,20 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -48,13 +34,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import nl.sandergrootendorst.lightpod.Episode
 import nl.sandergrootendorst.lightpod.Library
 import nl.sandergrootendorst.lightpod.Playback
@@ -65,26 +47,22 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 // Ralfs ontwerp "Lightpod – compact redesign", A (lijst), op iOS en Android gelijk:
 // - een regel heeft het hoesje van de podcast (sinds iOS 939ce3c), de titel, daaronder podcast en datum
 //   (of de resterende tijd voor wat nu speelt), met kleine tekens voor "gedownload" en "in de playlist".
 //   Wat nu speelt is mint, met balkjes;
 // - tikken speelt, of pauzeert wat nu speelt;
-// - naar links vegen toont de knoppen Playlist en Download (of Remove voor een download). In Recent
-//   Episodes staat daar ook Dismiss, dat de aflevering uit die lijst haalt (sinds iOS 21645f8);
-// - in de playlist staat in plaats van Playlist de rode knop "Remove from playlist". In Edit staat rechts
-//   een greep om te slepen (iOS 3704d72);
-// - helemaal doorvegen voert meteen de buitenste knop uit, zonder Undo: in de playlist eruit halen
-//   (iOS 3704d72), en sinds iOS a2cdfa2 ook Dismiss in Recent Episodes en Remove in een lijst met downloads.
-// TalkBack biedt dezelfde knoppen als acties op de regel aan, en in Edit "Move up" en "Move down".
+// - in Edit op de playlist staat rechts een greep om te slepen (iOS 3704d72).
+// Vegen (EpisodeSwipe op iOS, sinds 7b86d24; zie EpisodeSwipe.kt) heeft geen knoppen meer achter de regel:
+// - helemaal naar rechts zet de aflevering achteraan in de playlist en downloadt hem;
+// - helemaal naar links haalt hem weg: Dismiss in Recent Episodes, uit de playlist op het tabblad Playlists,
+//   en elders de download (of, zonder download, uit de playlist). Zonder Undo.
+// TalkBack biedt hetzelfde aan als acties op de regel, en in Edit ook "Move up" en "Move down".
 // Sinds iOS b29ff40:
 // - ingedrukt houden toont "Play next" (het contextmenu op iOS), niet bij wat er nu speelt;
 // - een aflevering met een bewaarde plek toont "Resume · N min in" (of "Resume" binnen de eerste minuut) in
-//   plaats van de datum; wat speelt toont nog steeds de resterende minuten, maar alleen zolang hij speelt;
-// - na een mislukte download heet de knop "Retry download".
+//   plaats van de datum; wat speelt toont nog steeds de resterende minuten, maar alleen zolang hij speelt.
 
 private val dateFormat: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.ENGLISH)
@@ -101,10 +79,6 @@ fun shortEpisodeDate(milliseconds: Long): String {
 }
 
 private val RowDivider = Color(0xFF232325)
-private val ActionWidth = 68.dp
-
-/** Vanaf welk deel van de breedte helemaal doorvegen de buitenste knop uitvoert. */
-private const val FULL_SWIPE = 0.6f
 
 /** In Edit op de playlist: de greep (met de sleepgebaren) en de acties voor TalkBack. */
 class ReorderControls(val handle: Modifier, val moveUp: (() -> Unit)?, val moveDown: (() -> Unit)?)
@@ -117,8 +91,6 @@ fun EpisodeRow(
     library: Library,
     select: (Episode) -> Unit,
     podcastDetail: Boolean = false,
-    /** Een lijst met alleen downloads (downloadList op iOS, sinds a2cdfa2): doorvegen verwijdert de download. */
-    downloadList: Boolean = false,
     inPlaylist: Boolean = false,
     removeRecent: (() -> Unit)? = null,
     reorder: ReorderControls? = null,
@@ -128,148 +100,44 @@ fun EpisodeRow(
     val added = episode.id in library.playlistIDs
     val saved = episode.id in library.savedIDs
     val busy = episode.id in library.busy
-    val failed = episode.id in library.failedDownloads
 
     // De bewaarde plek opzoeken zodra de regel in beeld komt (onAppear op iOS).
     LaunchedEffect(episode.id) { playback.requestPosition(episode.id) }
     var menuOpen by remember { mutableStateOf(false) }
 
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val offset = remember { Animatable(0f) }
-    val actions = if (removeRecent != null && !inPlaylist) 3 else 2
-    val reveal = with(density) { (ActionWidth * actions).toPx() }
-    var width by remember { mutableIntStateOf(0) }
-    // Helemaal doorvegen voert de buitenste knop uit (allowsFullSwipe op iOS): in de playlist, in
-    // Recent Episodes en, voor een download, in een lijst met downloads (sinds iOS a2cdfa2).
-    val fullSwipeAllowed = inPlaylist || removeRecent != null || (downloadList && saved)
-    val fullSwipe = fullSwipeAllowed && width * FULL_SWIPE > reveal
-    val limit = if (fullSwipe) width.toFloat() else reveal
-    fun close() = scope.launch { offset.animateTo(0f, tween(180)) }
-
-    val playlistLabel = stringResource(if (added) R.string.remove_from_playlist else R.string.add_to_playlist)
-    val removeFromPlaylistLabel = stringResource(R.string.remove_from_playlist)
-    val downloadLabel = stringResource(
+    // Wat naar links vegen doet, met de naam voor TalkBack (removalAction en removalLabel op iOS, sinds 7b86d24).
+    val removal: (() -> Unit)? = when {
+        removeRecent != null -> removeRecent
+        inPlaylist -> fun() { library.startRemoveFromPlaylist(episode) }
+        saved -> fun() { library.startRemove(episode) }
+        added -> fun() { library.startRemoveFromPlaylist(episode) }
+        else -> null
+    }
+    val removalLabel = stringResource(
         when {
-            saved -> R.string.remove_download
-            failed -> R.string.retry_download
-            else -> R.string.download_episode
+            removeRecent != null -> R.string.dismiss
+            inPlaylist || !saved -> R.string.remove_from_playlist
+            else -> R.string.remove_download
         }
     )
-    val recentLabel = stringResource(R.string.remove_from_recent)
+    val canAdd = library.canAddAndDownload(episode)
+    val addAndDownloadLabel = stringResource(R.string.add_to_playlist_and_download)
     val moveUpLabel = stringResource(R.string.move_up)
     val moveDownLabel = stringResource(R.string.move_down)
-    val togglePlaylist = { library.startTogglePlaylist(episode) }
-    val toggleDownload = { if (saved) library.startRemove(episode) else library.startDownload(episode) }
-    /** De regel schuift helemaal weg terwijl [work] loopt; staat hij er daarna nog ([stillShown]), dan komt hij terug. */
-    fun swipeAway(stillShown: () -> Boolean, work: suspend () -> Unit) = scope.launch {
-        if (width > 0) offset.animateTo(-width.toFloat(), tween(180))
-        work()
-        // Lukt het niet, dan komt de regel terug (met een melding).
-        if (stillShown()) offset.animateTo(0f, tween(180))
-    }
-    fun removeFromPlaylist() = swipeAway({ episode.id in library.playlistIDs }) { library.startRemoveFromPlaylist(episode).join() }
-    fun removeDownload() = swipeAway({ episode.id in library.savedIDs }) { library.startRemove(episode).join() }
-    // Dismiss haalt de regel meteen uit de lijst (sinds iOS a2cdfa2); daarna staat de schuif weer op nul.
-    fun dismiss(remove: () -> Unit) = scope.launch {
-        if (width > 0) offset.animateTo(-width.toFloat(), tween(180))
-        remove()
-        offset.snapTo(0f)
-    }
-    // Bij doorvegen groeit de buitenste knop mee over de vrijgekomen ruimte.
-    val stretched = if (!fullSwipe) ActionWidth
-    else with(density) { max(ActionWidth.toPx(), -offset.value - ActionWidth.toPx() * (actions - 1)).toDp() }
+    // Het veeggebaar leest steeds de actuele toestand.
+    val swipeLeft by rememberUpdatedState(removal)
+    val swipeRight by rememberUpdatedState(if (canAdd) fun() { library.startAddToPlaylistAndDownload(episode) } else null)
 
-    // In Edit kun je niet vegen; een open regel gaat dicht.
-    LaunchedEffect(reorder != null) { if (reorder != null) offset.snapTo(0f) }
-
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .onSizeChanged { width = it.width }
-            .clipToBounds()
-    ) {
-        // De knoppen achter de regel, zichtbaar na naar links vegen.
-        Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
-            if (!inPlaylist) {
-                SwipeAction(
-                    label = stringResource(R.string.playlist),
-                    icon = if (added) LightpodIcons.ListCheck else LightpodIcons.ListAdd,
-                    background = BarBorder,
-                    content = Color.White,
-                ) {
-                    togglePlaylist()
-                    close()
-                }
-            }
-            if (saved) {
-                // In een lijst met downloads is dit de buitenste knop.
-                val outermost = !inPlaylist && removeRecent == null
-                SwipeAction(
-                    stringResource(R.string.remove),
-                    LightpodIcons.Trash,
-                    BarBorder,
-                    Color.White,
-                    width = if (outermost) stretched else ActionWidth,
-                ) {
-                    toggleDownload()
-                    close()
-                }
-            } else {
-                // Pas als de bibliotheek geladen is (sinds iOS f81db92).
-                SwipeAction(
-                    stringResource(if (failed) R.string.retry_download else R.string.download),
-                    LightpodIcons.DownloadLine,
-                    Mint,
-                    Color.Black,
-                    busy = busy,
-                    enabled = library.isLoaded,
-                ) {
-                    if (!busy) toggleDownload()
-                    close()
-                }
-            }
-            if (inPlaylist) {
-                SwipeAction(
-                    stringResource(R.string.remove_from_playlist),
-                    LightpodIcons.ListRemove,
-                    Destructive,
-                    Color.White,
-                    width = stretched,
-                ) { removeFromPlaylist() }
-            } else if (removeRecent != null) {
-                SwipeAction(stringResource(R.string.dismiss), LightpodIcons.Close, Destructive, Color.White, width = stretched) {
-                    dismiss(removeRecent)
-                }
-            }
-        }
-        // De regel zelf.
+    Box(Modifier.fillMaxWidth()) {
         Row(
             Modifier
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.background)
-                .then(
-                    if (reorder != null) Modifier
-                    else Modifier.pointerInput(reveal, limit, fullSwipe) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (fullSwipe && offset.value < -width * FULL_SWIPE) {
-                                    when {
-                                        inPlaylist -> removeFromPlaylist()
-                                        removeRecent != null -> dismiss(removeRecent)
-                                        else -> removeDownload()
-                                    }
-                                } else {
-                                    scope.launch { offset.animateTo(if (offset.value < -reveal / 2) -reveal else 0f, tween(180)) }
-                                }
-                            },
-                            onDragCancel = { close() },
-                        ) { change, amount ->
-                            change.consume()
-                            scope.launch { offset.snapTo((offset.value + amount).coerceIn(-limit, 0f)) }
-                        }
-                    }
+                // In Edit kun je niet vegen (zoals iOS).
+                .episodeSwipe(
+                    enabled = reorder == null,
+                    left = { swipeLeft?.invoke() },
+                    right = { swipeRight?.invoke() },
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -277,23 +145,15 @@ fun EpisodeRow(
                 Modifier
                     .weight(1f)
                     .semantics {
-                        customActions = if (reorder != null) {
-                            listOfNotNull(
-                                reorder.moveUp?.let { up -> CustomAccessibilityAction(moveUpLabel) { up(); true } },
-                                reorder.moveDown?.let { down -> CustomAccessibilityAction(moveDownLabel) { down(); true } },
-                            )
-                        } else {
-                            listOfNotNull(
-                                if (inPlaylist) {
-                                    CustomAccessibilityAction(removeFromPlaylistLabel) { library.startRemoveFromPlaylist(episode); true }
-                                } else {
-                                    CustomAccessibilityAction(playlistLabel) { togglePlaylist(); true }
-                                },
-                                CustomAccessibilityAction(downloadLabel) { if (!busy) toggleDownload(); true }
-                                    .takeIf { library.isLoaded },
-                                removeRecent?.takeIf { !inPlaylist }?.let { remove -> CustomAccessibilityAction(recentLabel) { remove(); true } },
-                            )
-                        }
+                        customActions = listOfNotNull(
+                            reorder?.moveUp?.let { up -> CustomAccessibilityAction(moveUpLabel) { up(); true } },
+                            reorder?.moveDown?.let { down -> CustomAccessibilityAction(moveDownLabel) { down(); true } },
+                            CustomAccessibilityAction(addAndDownloadLabel) {
+                                library.startAddToPlaylistAndDownload(episode)
+                                true
+                            }.takeIf { canAdd },
+                            removal?.let { remove -> CustomAccessibilityAction(removalLabel) { remove(); true } },
+                        )
                     }
                     .combinedClickable(
                         role = Role.Button,
@@ -301,11 +161,10 @@ fun EpisodeRow(
                         // Ingedrukt houden: "Play next", niet bij wat er nu speelt (sinds iOS b29ff40).
                         onLongClickLabel = if (!isCurrent) stringResource(R.string.play_next) else null,
                         onLongClick = if (!isCurrent) {
-                            { if (offset.value == 0f) menuOpen = true else close() }
+                            { menuOpen = true }
                         } else null,
                     ) {
                         when {
-                            offset.value != 0f -> close()
                             isActive -> playback.pause()
                             // De tijdmeting begint al bij de tik (handleRowTap, sinds iOS babe014).
                             else -> playback.handleRowTap(episode, select)
@@ -399,45 +258,6 @@ fun EpisodeRow(
                 .fillMaxWidth()
                 .height(0.5.dp)
                 .background(RowDivider)
-        )
-    }
-}
-
-/** Een knop achter de regel: pictogram met een kort woord eronder. */
-@Composable
-private fun SwipeAction(
-    label: String,
-    icon: ImageVector,
-    background: Color,
-    content: Color,
-    busy: Boolean = false,
-    enabled: Boolean = true,
-    width: Dp = ActionWidth,
-    onClick: () -> Unit,
-) {
-    Column(
-        Modifier
-            .width(width)
-            .fillMaxHeight()
-            .background(background)
-            .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.4f)
-            // TalkBack gebruikt de acties op de regel zelf; deze knoppen zijn alleen voor vegen.
-            .clearAndSetSemantics {},
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = content)
-        else Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
-        Text(
-            label,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = content,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
 }

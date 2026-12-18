@@ -3,13 +3,14 @@ package nl.sandergrootendorst.lightpod.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -105,7 +105,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
                 } else {
                     items(recent.rows, key = { "recent:" + it.id }) { episode ->
                         Box(Modifier.content()) {
-                            // Dismiss achter de regel haalt hem uit deze lijst (sinds iOS 21645f8), meteen en
+                            // Naar links vegen (Dismiss) haalt hem uit deze lijst (sinds iOS 21645f8), meteen en
                             // zonder Undo (sinds iOS a2cdfa2).
                             EpisodeRow(episode, playback, library, removeRecent = { recent.dismiss(episode, playback) }, select = { selected ->
                                 playback.select(selected, PlaybackSource.Recent)
@@ -127,7 +127,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
             }
             // Alle downloads, nieuwste eerst (sinds iOS a1a3bff), ook als je niets volgt.
             if (library.saved.isNotEmpty()) {
-                // Een kleine kop met het aantal; Remove achter de regel verwijdert de download.
+                // Een kleine kop met het aantal; naar links vegen verwijdert de download.
                 item {
                     Row(Modifier.content().padding(top = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -142,7 +142,7 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
                 }
                 items(library.saved, key = { "download:" + it.id }) { episode ->
                     Box(Modifier.content()) {
-                        EpisodeRow(episode, playback, library, downloadList = true, select = { selected ->
+                        EpisodeRow(episode, playback, library, select = { selected ->
                             playback.select(selected, PlaybackSource.Downloads)
                         })
                     }
@@ -155,61 +155,61 @@ fun EpisodesScreen(library: Library, playback: Playback, onlyDownloads: Boolean,
                 item { Text(message.text(), color = Secondary, modifier = Modifier.content().padding(top = 16.dp)) }
             }
         }
-        // Midden in beeld, over de lijst heen (de overlay op iOS), één van drie:
-        // - verversen via de knop: alleen een wieltje, zonder tekst; tikken gaat erdoorheen naar de lijst;
+        // Over de lijst heen (de overlay op iOS), één van drie:
+        // - verversen via de knop: alleen een wieltje midden in beeld, zonder tekst; tikken gaat erdoorheen naar de lijst;
         // - je volgt niets en hebt geen downloads: de uitnodiging (sinds iOS 5185960). Sinds iOS 806eda2 alleen
         //   dan; met downloads staat er geen uitnodiging meer boven de lijst;
         // - Recent Episodes is leeg en er is verder niets: "Episodes from podcasts you follow appear here." met
         //   een pictogram (sinds iOS 806eda2; daarvoor een grijze regel in de lijst).
+        // De uitnodiging en de melding staan sinds iOS 7b86d24 op 39% van de hoogte (EmptyMessagePosition).
         when {
             library.refreshing && !pulling ->
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(20.dp), strokeWidth = 2.dp, color = Secondary)
             library.isLoaded && library.follows.isEmpty() && library.saved.isEmpty() ->
-                AddPodcastsInvitation(onAddPodcasts, Modifier.align(Alignment.Center).padding(horizontal = 16.dp))
+                AddPodcastsInvitation(onAddPodcasts)
             library.isLoaded && !onlyDownloads && !pulling && recent.rows.isEmpty() && library.saved.isEmpty() &&
                 library.message == null && playback.message == null ->
-                EmptyTabMessage(LightpodIcons.Inbox, stringResource(R.string.recent_empty), modifier = Modifier.align(Alignment.Center))
+                EmptyTabMessage(LightpodIcons.Inbox, stringResource(R.string.recent_empty))
         }
     }
 }
 
 /**
- * Tegenhanger van addPodcastsInvitation in ContentView.swift (sinds iOS 5185960): een grote,
- * tikbare uitnodiging met een vage antenne erachter. Tikken opent het tabblad Podcasts.
+ * Tegenhanger van addPodcastsInvitation in ContentView.swift (sinds iOS 5185960): een tikbare uitnodiging die het
+ * tabblad Shows opent. Sinds iOS 66903e2 rustig, in dezelfde stijl als een leeg tabblad: een bakje, "+ Add podcasts"
+ * en een regel uitleg, alles in wit op 25%. Sinds iOS 7b86d24 op dezelfde hoogte als de andere meldingen.
  */
 @Composable
-private fun AddPodcastsInvitation(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .content()
-            .heightIn(min = 180.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            LightpodIcons.Antenna,
-            contentDescription = null,
-            tint = Mint.copy(alpha = 0.13f),
-            modifier = Modifier.size(134.dp),
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun AddPodcastsInvitation(onClick: () -> Unit) {
+    EmptyMessagePosition {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                Icon(LightpodIcons.Inbox, contentDescription = null, tint = EmptyStateText, modifier = Modifier.size(36.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Mint op 60%, wat rustiger (iOS 0497cbe).
-                Icon(LightpodIcons.Add, contentDescription = null, tint = Mint.copy(alpha = 0.6f), modifier = Modifier.size(32.dp))
+                Icon(LightpodIcons.Add, contentDescription = null, tint = EmptyStateText, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     stringResource(R.string.add_podcasts),
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Mint.copy(alpha = 0.6f),
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmptyStateText,
                     textAlign = TextAlign.Center,
                 )
             }
             Text(
                 stringResource(R.string.not_following_yet),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Secondary,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                color = EmptyStateText,
                 textAlign = TextAlign.Center,
             )
         }
@@ -217,19 +217,37 @@ private fun AddPodcastsInvitation(onClick: () -> Unit, modifier: Modifier = Modi
 }
 
 /**
- * De melding bij een leeg tabblad (EmptyTabMessage op iOS, sinds 806eda2): een grijs pictogram, een vette titel
- * en eventueel een regel uitleg, gecentreerd en hooguit 350 punten breed. Tikken gaat erdoorheen naar de lijst.
+ * Waar een melding op een leeg scherm staat (EmptyMessagePosition op iOS, sinds 7b86d24): over de hele breedte,
+ * met de bovenkant op 39% van de hoogte, zodat de meldingen op alle tabbladen even hoog staan.
  */
 @Composable
-fun EmptyTabMessage(icon: ImageVector, title: String, detail: String? = null, modifier: Modifier = Modifier) {
-    Column(
-        modifier.widthIn(max = 350.dp).padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = MetaGray, modifier = Modifier.size(36.dp))
-        Text(title, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = MetaGray, textAlign = TextAlign.Center)
-        if (detail != null) Text(detail, fontSize = 15.sp, lineHeight = 20.sp, color = MetaGray, textAlign = TextAlign.Center)
+fun EmptyMessagePosition(content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().padding(top = maxHeight * 0.39f), contentAlignment = Alignment.TopCenter) {
+            content()
+        }
+    }
+}
+
+/**
+ * De melding bij een leeg tabblad (EmptyTabMessage op iOS, sinds 806eda2): een pictogram, een vette titel en
+ * eventueel een regel uitleg, gecentreerd en hooguit 350 punten breed. Tikken gaat erdoorheen naar de lijst.
+ * Sinds iOS 66903e2 in wit op 25%; sinds 7b86d24 op 39% van de hoogte, met het pictogram in een vak van 44 hoog.
+ */
+@Composable
+fun EmptyTabMessage(icon: ImageVector, title: String, detail: String? = null) {
+    EmptyMessagePosition {
+        Column(
+            Modifier.widthIn(max = 350.dp).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = EmptyStateText, modifier = Modifier.size(36.dp))
+            }
+            Text(title, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = EmptyStateText, textAlign = TextAlign.Center)
+            if (detail != null) Text(detail, fontSize = 15.sp, lineHeight = 20.sp, color = EmptyStateText, textAlign = TextAlign.Center)
+        }
     }
 }
 

@@ -45,6 +45,8 @@ class EpisodeArchive(private val db: Sql) {
             "CREATE INDEX IF NOT EXISTS episode_page ON episodes(feed,published DESC,audio DESC)",
             // Afleveringen die je uit Recent Episodes haalde, of die afgelopen zijn (sinds iOS 21645f8).
             "CREATE TABLE IF NOT EXISTS hidden_recent(audio TEXT PRIMARY KEY) WITHOUT ROWID",
+            // De laatste tien gespeelde afleveringen, voor "Recently played" (sinds iOS 66903e2; databaseversie 4 op Android).
+            "CREATE TABLE IF NOT EXISTS recent_plays(sequence INTEGER PRIMARY KEY, audio TEXT UNIQUE NOT NULL, payload TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS history(audio TEXT PRIMARY KEY, position REAL NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0)",
             "CREATE INDEX IF NOT EXISTS expires_index ON episodes(expires,audio)",
             "CREATE INDEX IF NOT EXISTS heard_index ON history(audio) WHERE heard=1",
@@ -279,12 +281,22 @@ class EpisodeArchive(private val db: Sql) {
     /**
      * Markeert een aflevering als beluisterd. Geeft true als dat nieuw is.
      * iOS: INSERT … ON CONFLICT(audio) DO UPDATE SET heard=1 WHERE heard=0.
+     * Sinds iOS 66903e2 komt hij in dezelfde transactie bovenaan "Recently played"; daar blijven er tien.
      */
     @Synchronized
-    fun markHeard(url: String): Boolean = db.transaction {
-        db.execute("INSERT OR IGNORE INTO history(audio,heard) VALUES(?,1)", listOf(url)) == 1 ||
+    fun markHeard(episode: Episode): Boolean = db.transaction {
+        val url = episode.url
+        val newlyHeard = db.execute("INSERT OR IGNORE INTO history(audio,heard) VALUES(?,1)", listOf(url)) == 1 ||
             db.execute("UPDATE history SET heard=1 WHERE audio=? AND heard=0", listOf(url)) == 1
+        db.execute("INSERT OR REPLACE INTO recent_plays(audio,payload) VALUES(?,?)", listOf(url, episode.toJson()))
+        db.execute("DELETE FROM recent_plays WHERE sequence < (SELECT sequence FROM recent_plays ORDER BY sequence DESC LIMIT 1 OFFSET 9)")
+        newlyHeard
     }
+
+    /** De laatst gespeelde afleveringen, nieuwste eerst, hooguit tien (recentlyPlayed op iOS, sinds 66903e2). */
+    @Synchronized
+    fun recentlyPlayed(): List<Episode> =
+        decoded("SELECT payload FROM recent_plays ORDER BY sequence DESC LIMIT 10", emptyList())
 
     /** Haalt een aflevering uit Recent Episodes (hideFromRecent op iOS). Geeft true als dat nieuw is. */
     @Synchronized

@@ -750,7 +750,7 @@ private val THUMB_RADIUS = 6.dp
 private val TrackFill = Color(0xFF2C2C2E)
 
 // Kleuren uit het ontwerp "Lightpod – compact redesign".
-private val SheetBorder = Color(0xFF3A3A3C)
+internal val SheetBorder = Color(0xFF3A3A3C)
 private val LineTrack = Color(0xFF1C1C1E)
 private val LightGray = Color(0xFFC7C7CC)
 

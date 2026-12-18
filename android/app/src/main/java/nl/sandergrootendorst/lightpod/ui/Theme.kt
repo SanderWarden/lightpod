@@ -26,8 +26,11 @@ val Destructive = Color(0xFFFF453A)
 /** Bijzaken: podcast en datum, gewone tabbladen, pictogrammen. */
 val MetaGray = Color(0xFF8E8E93)
 
-/** Randen van de spelerbalk en de tabbladen, en de knoppen achter een regel. */
+/** Randen van de spelerbalk en de tabbladen. */
 val BarBorder = Color(0xFF2C2C2E)
+
+/** De tekst en pictogrammen van een leeg scherm (emptyStateText op iOS, sinds 66903e2): wit op 25%. */
+val EmptyStateText = Color.White.copy(alpha = 0.25f)
 
 // De donkergroene kaartkleur uit ContentView.swift: Color(red: 0.045, green: 0.20, blue: 0.19).
 val CardGreen = Color(0xFF0B3330)

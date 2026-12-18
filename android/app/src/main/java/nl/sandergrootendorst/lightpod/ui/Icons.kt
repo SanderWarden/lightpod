@@ -128,9 +128,6 @@ object LightpodIcons {
         "M14,10H2v2h12V10zM14,6H2v2h12V6zM2,16h8v-2H2V16zM21.5,11.5L23,13l-6.99,7l-4.51,-4.5L13,14l3.01,3L21.5,11.5z",
     )
 
-    /** Lijst met een min: uit de playlist halen (text.badge.minus op iOS, sinds 3704d72). */
-    val ListRemove = icon("ListRemove", "M14,10H3v2h11V10zM14,6H3v2h11V6zM3,16h7v-2H3V16zM12,14h10v2H12V14z")
-
     /** Drie streepjes: slepen om de volgorde te veranderen. */
     val DragHandle = icon("DragHandle", "M4,7h16v1.5H4V7zM4,11.25h16v1.5H4V11.25zM4,15.5h16v1.5H4V15.5z")
 
@@ -146,12 +143,6 @@ object LightpodIcons {
         "M6,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM18,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z",
     )
 
-    /** Een kruisje: uit Recent Episodes halen. */
-    val Close = icon(
-        "Close",
-        "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
-    )
-
     /** Tabblad Episodes (inbox). */
     val Inbox = icon(
         "Inbox",
@@ -162,6 +153,12 @@ object LightpodIcons {
     val QueueMusic = icon(
         "QueueMusic",
         "M15,6H3v2h12V6zM15,10H3v2h12V10zM3,16h8v-2H3V16zM17,6v8.18C16.69,14.07 16.35,14 16,14c-1.66,0 -3,1.34 -3,3s1.34,3 3,3s3,-1.34 3,-3V8h3V6H17z",
+    )
+
+    /** clock.arrow.circlepath: "Recently played" (sinds iOS 66903e2). */
+    val History = icon(
+        "History",
+        "M13,3c-4.97,0 -9,4.03 -9,9L1,12l3.89,3.89 0.07,0.14L9,12L6,12c0,-3.87 3.13,-7 7,-7s7,3.13 7,7 -3.13,7 -7,7c-1.93,0 -3.68,-0.79 -4.94,-2.06l-1.42,1.42C8.27,19.99 10.51,21 13,21c4.97,0 9,-4.03 9,-9s-4.03,-9 -9,-9zM12,8v5l4.28,2.54 0.72,-1.21 -3.5,-2.08L13.5,8L12,8z",
     )
 
     /** notes: shownotes. */

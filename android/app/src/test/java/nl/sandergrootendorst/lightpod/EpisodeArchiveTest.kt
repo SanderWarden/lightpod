@@ -61,7 +61,7 @@ class EpisodeArchiveTest {
         assertTrue(archive.hideFromRecent(gone.url))
         assertFalse("al verborgen", archive.hideFromRecent(gone.url))
         assertEquals(listOf("Episode 2"), archive.recent(now, 51).map { it.title })
-        archive.markHeard(gone.url)
+        archive.markHeard(gone)
         assertEquals("ook beluisterd blijft hij weg", listOf("Episode 2"), archive.recent(now, 51).map { it.title })
         assertEquals("op de podcastpagina staat hij nog", 2, archive.episodes(FEED).size)
     }
@@ -159,12 +159,12 @@ class EpisodeArchiveTest {
         val original = episode(1, now - DAY)
         follow(episodes = listOf(original, episode(2, now - 2 * DAY)))
         archive.savePosition(30.0, original.url)
-        archive.markHeard(original.url)
+        archive.markHeard(original)
         archive.hideFromRecent(original.url)
         val moved = episode(1, now - DAY, audio = "https://cdn.example.com/moved/1.mp3")
         archive.apply(listOf(FEED to FeedContent(listOf(moved, episode(2, now - 2 * DAY)), null, FeedValidators())))
         assertEquals(30.0, archive.position(moved.url), 0.0)
-        assertFalse("al gehoord", archive.markHeard(moved.url))
+        assertFalse("al gehoord", archive.markHeard(moved))
         assertEquals("nog steeds weg uit Recent", listOf("Episode 2"), archive.recent(now, 51).map { it.title })
         // Downloads en de playlist kunnen nog naar de oude link wijzen: die houdt zijn stand.
         assertEquals(30.0, archive.position(original.url), 0.0)
@@ -174,11 +174,11 @@ class EpisodeArchiveTest {
     fun movingKeepsHeardOnTheNewLinkAndItsOwnPosition() {
         val original = episode(1, now - DAY)
         follow(episodes = listOf(original))
-        archive.markHeard(original.url)
+        archive.markHeard(original)
         val moved = episode(1, now - DAY, audio = "https://cdn.example.com/moved/1.mp3")
         archive.savePosition(12.0, moved.url)
         archive.apply(listOf(FEED to FeedContent(listOf(moved), null, FeedValidators())))
-        assertFalse("gehoord telt ook op de nieuwe link", archive.markHeard(moved.url))
+        assertFalse("gehoord telt ook op de nieuwe link", archive.markHeard(moved))
         assertEquals(12.0, archive.position(moved.url), 0.0)
     }
 
@@ -265,25 +265,42 @@ class EpisodeArchiveTest {
         assertEquals(80.25, archive.position(audio), 0.0)
     }
 
+    // Sinds iOS 66903e2: "Recently played", de laatste tien, nieuwste eerst (zoals Tests/QueueRegression.swift).
+
+    @Test
+    fun recentlyPlayedKeepsTheLastTenNewestFirst() {
+        val played = (1..12).map { episode(it, now - it * DAY) }
+        for (item in played) archive.markHeard(item)
+        assertFalse("opnieuw spelen is niet nieuw gehoord", archive.markHeard(played[3]))
+        val expected = listOf(played[3]) + played.takeLast(10).reversed().filter { it.id != played[3].id }
+        assertEquals(expected.map { it.title }, archive.recentlyPlayed().map { it.title })
+        assertEquals("de hele aflevering komt terug", played[3], archive.recentlyPlayed().first())
+    }
+
+    @Test
+    fun recentlyPlayedStartsEmpty() {
+        assertEquals(emptyList<Episode>(), archive.recentlyPlayed())
+    }
+
     @Test
     fun markHeardIsNewOnlyOnce() {
-        assertTrue(archive.markHeard(audio))
-        assertFalse(archive.markHeard(audio))
+        assertTrue(archive.markHeard(episode(1, null)))
+        assertFalse(archive.markHeard(episode(1, null)))
     }
 
     @Test
     fun positionAndHeardDoNotOverwriteEachOther() {
         archive.savePosition(42.0, audio)
-        assertTrue(archive.markHeard(audio))
+        assertTrue(archive.markHeard(episode(1, null)))
         assertEquals(42.0, archive.position(audio), 0.0)
         archive.savePosition(50.0, audio)
-        assertFalse(archive.markHeard(audio))
+        assertFalse(archive.markHeard(episode(1, null)))
         assertEquals(50.0, archive.position(audio), 0.0)
     }
 
     @Test
     fun aHeardEpisodeWithoutPositionStartsAtZero() {
-        archive.markHeard(audio)
+        archive.markHeard(episode(1, null))
         assertEquals(0.0, archive.position(audio), 0.0)
         assertEquals(1, archive.savePosition(3.0, audio))
     }
