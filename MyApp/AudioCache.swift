@@ -129,10 +129,11 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
             snapshot = try await archive.restoreCollections(defaults: defaults)
             nextPick = try await archive.nextPick(legacy: defaults.string(forKey: "queuedNextID"))
             defaults.removeObject(forKey: "queuedNextID")
-            playlist = snapshot.playlist
+            saved = await Self.availableDownloads(snapshot.saved)
+            let migrated = try await archive.migrateDownloadedPlaylistItems(saved)
+            playlist = snapshot.playlist + migrated
             playlistIDs = Set(playlist.map(\.id))
             collectionsReady = true
-            saved = await Self.availableDownloads(snapshot.saved)
             let available = Set(saved.map(\.id))
             for missing in snapshot.saved where !available.contains(missing.id) {
                 do { try await archive.removeItem(missing.id, from: .downloads) }
@@ -356,9 +357,31 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
 
     private(set) var failedDownloads = Set<URL>()
 
+    func queueForListening(_ episode: Episode) async {
+        await addToPlaylist(episode)
+        if playlistIDs.contains(episode.id) { await download(episode) }
+    }
+
+    private var downloading = Set<URL>()
+    private var finishedWhileDownloading = Set<URL>()
+
+    func finishListening(_ episode: Episode) async {
+        if downloading.contains(episode.id) { finishedWhileDownloading.insert(episode.id) }
+        await removeFromPlaylist(episode)
+        if savedIDs.contains(episode.id) { await remove(episode) }
+    }
+
     @discardableResult func download(_ episode: Episode, replacing: Bool = false) async -> Bool {
         guard isLoaded, replacing || !savedIDs.contains(episode.id), busy.insert(episode.id).inserted else { return false }
-        defer { busy.remove(episode.id) }
+        let shouldEnqueue = !replacing && !playlistIDs.contains(episode.id)
+        downloading.insert(episode.id)
+        defer {
+            downloading.remove(episode.id)
+            busy.remove(episode.id)
+            if finishedWhileDownloading.remove(episode.id) != nil && savedIDs.contains(episode.id) {
+                Task { await remove(episode) }
+            }
+        }
         do {
             let (temp, response) = try await URLSession.shared.download(from: episode.url)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw URLError(.badServerResponse) }
@@ -378,6 +401,7 @@ nonisolated struct FollowedPodcast: Identifiable, Codable {
                 saved.insert(item, at: 0)
                 indexDownload(item)
             }
+            if shouldEnqueue && !finishedWhileDownloading.contains(item.id) { await addToPlaylist(item) }
             failedDownloads.remove(episode.id)
             return true
         } catch {

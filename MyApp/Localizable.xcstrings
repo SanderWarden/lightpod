@@ -13,9 +13,6 @@
     "Add to playlist" : {
 
     },
-    "Add to playlist and download" : {
-
-    },
     "All Episodes" : {
 
     },
@@ -61,6 +58,9 @@
     "Done" : {
 
     },
+    "Download" : {
+
+    },
     "Download again" : {
 
     },
@@ -71,12 +71,6 @@
 
     },
     "Downloaded (%lld)" : {
-
-    },
-    "Downloads" : {
-
-    },
-    "Downloads (%lld)" : {
 
     },
     "End of episode" : {
@@ -136,7 +130,7 @@
     "Playback position" : {
 
     },
-    "Playlists" : {
+    "Playlist" : {
 
     },
     "Plays this episode." : {

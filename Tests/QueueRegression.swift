@@ -40,6 +40,11 @@ import Foundation
         await library.prioritize(c, after: a.id)
         library.reorderPlaylist(episodes, after: a.id)
         await library.flushQueueWrites()
+        let downloaded = Downloads.location(b.id)
+        try FileManager.default.createDirectory(at: downloaded.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: b.url, to: downloaded)
+        defer { try? FileManager.default.removeItem(at: downloaded) }
+        _ = try await archive.insertItem(b, in: .downloads)
         let reopened = Library(defaults: defaults, archive: EpisodeArchive(file: file))
         await reopened.loadIfNeeded()
         precondition(reopened.playlist == episodes && reopened.nextPick?.id == b.id)
@@ -72,9 +77,12 @@ import Foundation
         try await wait("dismissal committed") { model.pendingDismissals.isEmpty }
         let refreshed = try await archive.recent(now: .now, limit: 50)
         precondition(refreshed.contains { $0.id == a.id } && !refreshed.contains { $0.id == c.id })
+        precondition(reopened.savedIDs.contains(b.id) && FileManager.default.fileExists(atPath: downloaded.path))
         model.stopAtEpisodeEnd()
         NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
         try await wait("finished episode removed") { !reopened.playlist.contains(b) }
+        try await wait("completed download cleaned up") { !reopened.savedIDs.contains(b.id) }
+        precondition(!FileManager.default.fileExists(atPath: downloaded.path))
         await reopened.flushQueueWrites()
         precondition(!model.active && model.episode?.id == b.id && player.currentItem == nil)
         let recentArchive = EpisodeArchive(file: directory.appending(path: "recent.sqlite"))

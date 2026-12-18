@@ -152,7 +152,7 @@ import os
             let playlistNext = model.source == .playlist ? model.playlistSuccessor(after: finished) : nil
             model.removeFromRecent(finished)
             if let library = model.library {
-                Task { await library.removeFromPlaylist(finished) }
+                Task { await library.finishListening(finished) }
             }
             let continuing = model.sleepTimer != .episodeEnd && model.source != nil
             model.stopPlayback(keepSession: continuing)

@@ -11,7 +11,6 @@ struct ContentView: View {
     private enum Destination: Hashable { case episodes, podcasts, playlist }
     @State private var destination: Destination = .episodes
     @State private var requestedShow: Episode?
-    @State private var onlyDownloads = false
     @State private var recentPlaysOpen = false
     @State private var playerOpen = false
 
@@ -51,7 +50,7 @@ struct ContentView: View {
                 HStack(spacing: 0) {
                     tabButton("Episodes", systemImage: "tray", value: .episodes)
                     tabButton("Shows", systemImage: "antenna.radiowaves.left.and.right", value: .podcasts)
-                    tabButton("Playlists", systemImage: "music.note.list", value: .playlist)
+                    tabButton("Playlist", systemImage: "music.note.list", value: .playlist)
                 }
                 .padding(.top, 4)
             }
@@ -78,7 +77,6 @@ struct ContentView: View {
                 },
             isEnabled: searching
         )
-        .onChange(of: library.saved.isEmpty) { _, empty in if empty { onlyDownloads = false } }
         .onChange(of: destination) { _, _ in searching = false }
         .task { playback.attach(library); await library.loadIfNeeded() }
         .onChange(of: phase, initial: true) { _, value in
@@ -91,7 +89,7 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlists")
+            Text(destination == .episodes ? "Episodes" : destination == .podcasts ? "Shows" : "Playlist")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
@@ -110,18 +108,6 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Recently played")
                 .help("Recently played")
-            }
-            if destination == .episodes && !library.saved.isEmpty {
-                Button {
-                    onlyDownloads.toggle()
-                } label: {
-                    Text("Downloads (\(library.saved.count))")
-                        .font(.caption)
-                        .foregroundStyle(onlyDownloads ? Color.lightpodAccent : Color.metaGray)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(onlyDownloads ? .isSelected : [])
             }
             if destination == .episodes && (library.refreshing || !library.follows.isEmpty) {
                 Button {
@@ -223,7 +209,7 @@ struct ContentView: View {
     }
 
     private var episodes: some View {
-        EpisodesList(library: library, playback: playback, date: listDate, onlyDownloads: onlyDownloads) { addPodcastsInvitation }
+        EpisodesList(library: library, playback: playback, date: listDate) { addPodcastsInvitation }
     }
 
     private var podcasts: some View {
@@ -246,9 +232,12 @@ private struct RecentlyPlayedList: View {
                     playback.selectPreview(episode, episodes: Array(episodes.reversed()))
                     dismiss()
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(episode.title).font(.headline).lineLimit(2)
-                        Text(episode.show).font(.caption).foregroundStyle(Color.metaGray)
+                    HStack(spacing: 10) {
+                        CoverThumbnail(file: episode.coverFile, url: episode.coverURL, size: 44, localOnly: true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(episode.title).font(.headline).lineLimit(2)
+                            Text(episode.show).font(.caption).foregroundStyle(Color.metaGray)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -316,7 +305,6 @@ private struct EpisodesList<Invitation: View>: View {
     let library: Library
     let playback: Playback
     let date: Date
-    let onlyDownloads: Bool
     @ViewBuilder let invitation: () -> Invitation
     @State private var rows: [Episode] = []
     @State private var more = false
@@ -337,7 +325,7 @@ private struct EpisodesList<Invitation: View>: View {
     var body: some View {
         let query = currentQuery
         List {
-            if !onlyDownloads && !(library.isLoaded && library.follows.isEmpty) {
+            if !(library.isLoaded && library.follows.isEmpty) {
                 if library.isLoaded {
                     ForEach(rows) { episode in
                         RecentEpisodeRow(episode: episode, library: library, playback: playback, rows: $rows)
@@ -360,25 +348,6 @@ private struct EpisodesList<Invitation: View>: View {
                     }
                 } else { ProgressView("Loading library…") }
             }
-            let downloads = library.saved
-            if !downloads.isEmpty {
-                HStack {
-                    Text("Downloads")
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Text(downloads.count, format: .number)
-                        .font(.caption)
-                        .foregroundStyle(Color.metaGray)
-                }
-                .padding(.top, 14)
-                .listRowSeparator(.hidden)
-                ForEach(downloads, id: \.downloadRowID) { episode in
-                    EpisodeRow(downloadList: true, playback: playback, episode: episode, library: library) { selected in
-                        playback.select(selected, from: .downloads)
-                    }
-                }
-            }
             if let message = library.message { Text(message).foregroundStyle(.secondary) }
             if let message = playback.message { Text(message).foregroundStyle(.secondary) }
         }
@@ -386,10 +355,10 @@ private struct EpisodesList<Invitation: View>: View {
         .overlay {
             if library.refreshing && !pullingToRefresh {
                 ProgressView().allowsHitTesting(false)
-            } else if library.isLoaded && library.follows.isEmpty && library.saved.isEmpty {
+            } else if library.isLoaded && library.follows.isEmpty && library.message == nil && playback.message == nil {
                 invitation()
-            } else if library.isLoaded && !onlyDownloads && !pullingToRefresh && rows.isEmpty
-                        && library.saved.isEmpty && library.message == nil && playback.message == nil {
+            } else if library.isLoaded && !pullingToRefresh && rows.isEmpty
+                        && library.message == nil && playback.message == nil {
                 EmptyTabMessage(icon: "tray", title: "Episodes from podcasts you follow appear here.")
             }
         }
@@ -465,21 +434,27 @@ private struct ListenButton: ButtonStyle {
 // the title with the show and date below (or the remaining time of what's playing), and small marks for
 // "downloaded" and "in playlist". Tapping plays, or pauses what's playing. Swiping left shows Playlist and
 // Download (or Remove for a download); in Recent Episodes also Dismiss, which takes it out of that list.
-private struct DownloadRowID: Hashable {
-    let audio: URL
-}
-
-private extension Episode {
-    var downloadRowID: DownloadRowID { DownloadRowID(audio: id) }
-}
-
 private struct EpisodeSwipe: ViewModifier {
     let episode: Episode
     let library: Library
     var removalLabel: LocalizedStringKey = "Dismiss"
+    var removalIcon = "xmark"
     var remove: (() -> Void)? = nil
     @Environment(\.editMode) private var editMode
     @State private var width: CGFloat = 0
+
+    @GestureState private var swipeOffset: CGFloat = 0
+
+    private func horizontalOffset(_ translation: CGSize) -> CGFloat {
+        let dx = translation.width
+        guard width > 0, abs(dx) > 2 * abs(translation.height),
+              dx < 0 ? remove != nil : canAdd else { return 0 }
+        return max(-width, min(width, dx))
+    }
+
+    private func pastThreshold(_ offset: CGFloat) -> Bool {
+        width > 0 && abs(offset) >= width * 0.5
+    }
 
     private var canAdd: Bool {
         library.isLoaded && (!library.playlistIDs.contains(episode.id) ||
@@ -488,32 +463,51 @@ private struct EpisodeSwipe: ViewModifier {
 
     private func addAndDownload() {
         Task {
-            await library.addToPlaylist(episode)
-            if library.playlistIDs.contains(episode.id) {
-                await library.download(episode)
-            }
+            await library.queueForListening(episode)
         }
     }
 
     func body(content: Content) -> some View {
+        let ready = pastThreshold(swipeOffset)
         content
+            .offset(x: swipeOffset)
+            .background(alignment: swipeOffset > 0 ? .leading : .trailing) {
+                if swipeOffset != 0 {
+                    let color = swipeOffset > 0 ? Color.lightpodAccent : Color.red
+                    Image(systemName: swipeOffset > 0 ? (library.playlistIDs.contains(episode.id) ? "arrow.down.to.line" : "text.badge.plus") : removalIcon)
+                        .foregroundStyle(ready ? Color.black : color)
+                        .padding(.horizontal, 12)
+                        .frame(width: abs(swipeOffset), alignment: swipeOffset > 0 ? .leading : .trailing)
+                        .frame(maxHeight: .infinity)
+                        .background(ready ? color : color.opacity(0.18))
+                        .clipped()
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipped()
+            .contentShape(Rectangle())
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                let dx = drag.translation.width
-                guard width > 0, abs(dx) >= width * 0.5,
-                      abs(dx) > 2 * abs(drag.translation.height) else { return }
-                if dx < 0 { remove?() }
-                else if canAdd { addAndDownload() }
-            }, isEnabled: editMode?.wrappedValue.isEditing != true)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .updating($swipeOffset) { drag, offset, _ in
+                        offset = horizontalOffset(drag.translation)
+                    }
+                    .onEnded { drag in
+                        let dx = horizontalOffset(drag.translation)
+                        guard pastThreshold(dx) else { return }
+                        if dx < 0 { remove?() } else { addAndDownload() }
+                    },
+                isEnabled: editMode?.wrappedValue.isEditing != true
+            )
+            .sensoryFeedback(.selection, trigger: ready) { _, crossed in crossed }
             .accessibilityActions {
-                if canAdd { Button("Add to playlist and download", action: addAndDownload) }
+                if canAdd { Button(library.playlistIDs.contains(episode.id) ? "Download" : "Add to playlist", action: addAndDownload) }
                 if let remove { Button(removalLabel, action: remove) }
             }
     }
 }
 
 private struct EpisodeRow: View {
-    var downloadList = false
     var inPlaylist = false
     var podcastDetail = false
     var removeRecent: (() -> Void)?
@@ -560,7 +554,7 @@ private struct EpisodeRow: View {
                                 .foregroundStyle(Color.lightpodAccent)
                                 .accessibilityLabel("Downloaded")
                         }
-                        if added {
+                        if added && !inPlaylist {
                             Image(systemName: "text.badge.checkmark")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Color.metaGray)
@@ -583,7 +577,7 @@ private struct EpisodeRow: View {
             }
         }
         .accessibilityHint(isActive ? "Pauses this episode." : "Plays this episode.")
-        .modifier(EpisodeSwipe(episode: episode, library: library, removalLabel: removalLabel, remove: removalAction))
+        .modifier(EpisodeSwipe(episode: episode, library: library, removalLabel: removalLabel, removalIcon: removeRecent != nil ? "xmark" : (inPlaylist || !saved ? "text.badge.minus" : "trash"), remove: removalAction))
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .listRowSeparatorTint(Color.rowDivider)
         .listRowBackground(Color.black)
@@ -831,7 +825,7 @@ private struct CatalogView: View {
                             let filtered = downloadsOnly && !downloads.isEmpty
                             let displayed = filtered ? downloads : episodes
                             ForEach(displayed) { episode in
-                                EpisodeRow(downloadList: filtered, podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
+                                EpisodeRow(podcastDetail: true, playback: playback, episode: episode, library: library) { selected in
                                     if filtered {
                                         playback.select(selected, from: .downloadedShow(feedURL, showName))
                                     } else if let feedURL, library.follows.contains(where: { $0.url == feedURL }) {
@@ -1309,25 +1303,33 @@ private struct PlayerSheet: View {
         let saved = library.savedIDs.contains(episode.id)
         let busy = library.busy.contains(episode.id)
         return Menu {
-            Button { notesOpen = true } label: {
-                Label("Show notes", systemImage: "text.alignleft")
-            }
-            .disabled(episode.notes == nil)
-            Button { Task { await library.togglePlaylist(episode) } } label: {
-                if added {
-                    Label("Remove from playlist", systemImage: "text.badge.minus")
-                } else {
-                    Label("Add to playlist", systemImage: "text.badge.plus")
+            if let notes = episode.notes, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button { notesOpen = true } label: {
+                    Label("Show notes", systemImage: "text.alignleft")
                 }
             }
-            Button { Task { await library.download(episode) } } label: {
-                Label(library.failedDownloads.contains(episode.id) ? "Retry download" : "Download episode", systemImage: "arrow.down.to.line")
+            if library.collectionsReady {
+                if added {
+                    Button { Task { await library.removeFromPlaylist(episode) } } label: {
+                        Label("Remove from playlist", systemImage: "text.badge.minus")
+                    }
+                } else if library.isLoaded {
+                    Button { Task { await library.queueForListening(episode) } } label: {
+                        Label("Add to playlist", systemImage: "text.badge.plus")
+                    }
+                }
             }
-            .disabled(!library.isLoaded || saved || busy)
-            Button { Task { await library.remove(episode) } } label: {
-                Label("Remove download", systemImage: "trash")
+            if library.isLoaded && !busy {
+                if saved {
+                    Button { Task { await library.remove(episode) } } label: {
+                        Label("Remove download", systemImage: "trash")
+                    }
+                } else {
+                    Button { Task { await library.download(episode) } } label: {
+                        Label(library.failedDownloads.contains(episode.id) ? "Retry download" : "Download episode", systemImage: "arrow.down.to.line")
+                    }
+                }
             }
-            .disabled(!library.isLoaded || !saved || busy)
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 20))
@@ -1542,9 +1544,14 @@ private actor CoverImageCache {
         failures.countLimit = 256
     }
 
-    func image(file: String?, url: URL?) async -> CGImage? {
+    func image(file: String?, url: URL?, localOnly: Bool) async -> CGImage? {
         guard !Task.isCancelled, let key = file ?? url.map(Catalog.coverName) else { return nil }
         if let image = images.object(forKey: key as NSString) { return image }
+        if localOnly {
+            let image = await Self.load(key, url: nil)
+            if let image { images.setObject(image, forKey: key as NSString) }
+            return image
+        }
         if let retry = failures.object(forKey: key as NSString), retry.timeIntervalSinceNow > 0 { return nil }
         let id = UUID()
         return await withTaskCancellationHandler {
@@ -1602,6 +1609,7 @@ private struct CoverThumbnail: View {
     let file: String?
     let url: URL?
     var size: CGFloat = 36
+    var localOnly = false
     @Environment(\.isEnabled) private var enabled
     @State private var image: CGImage?
 
@@ -1620,7 +1628,7 @@ private struct CoverThumbnail: View {
         .task(id: enabled ? (file ?? url?.absoluteString) : nil) {
             guard enabled else { return }
             image = nil
-            let loaded = await CoverImageCache.shared.image(file: file, url: url)
+            let loaded = await CoverImageCache.shared.image(file: file, url: url, localOnly: localOnly)
             if !Task.isCancelled { image = loaded }
         }
     }

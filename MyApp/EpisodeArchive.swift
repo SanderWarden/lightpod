@@ -160,6 +160,19 @@ actor EpisodeArchive {
         return (downloads, playlist)
     }
 
+    func migrateDownloadedPlaylistItems(_ downloads: [Episode]) throws -> [Episode] {
+        let db = try database()
+        return try transaction(db) {
+            guard try !Statement(db, "SELECT 1 FROM migration WHERE version=5").step() else { return [] }
+            var appended: [Episode] = []
+            for item in downloads {
+                if try insertItem(item, in: .playlist) > 0 { appended.append(item) }
+            }
+            try Statement(db, "INSERT INTO migration VALUES(5)").step()
+            return appended
+        }
+    }
+
     func playlistOrder() throws -> [URL] {
         let query = try Statement(database(), "SELECT audio FROM collection_items WHERE collection='playlist' ORDER BY ordinal")
         var result: [URL] = []
